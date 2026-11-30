@@ -1405,8 +1405,8 @@
     <div class="panel-title">Commit &amp; Activity Trend</div>
     <div class="activity-tabs" role="group" aria-label="Trend period">
       <button type="button" class="activity-tab" data-trend="weekly" aria-pressed="false">Weekly</button>
-      <button type="button" class="activity-tab" data-trend="monthly" aria-pressed="false">Monthly</button>
-      <button type="button" class="activity-tab" data-trend="semester" aria-pressed="true">Semester</button>
+      <button type="button" class="activity-tab" data-trend="monthly" aria-pressed="true">Monthly</button>
+      <button type="button" class="activity-tab" data-trend="semester" aria-pressed="false">Semester</button>
     </div>
   </div>
   <div class="two-col-grid">
@@ -1417,10 +1417,12 @@
       <div class="panel-title">Top 10 Languages</div>
       {{ ec.bubble('language-bubble', payload.bubble_data) }}
     </div>
+    {% if not student_class %}
     <div class="full-width">
       <div class="panel-minor-title">Repository Activity Flow by Division</div>
       {{ ec.sankey('activity-sankey', payload.sankey_data) }}
     </div>
+    {% endif %}
   </div>
 </section>
 <script>

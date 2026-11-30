@@ -113,6 +113,13 @@ class TestStudentPages:
         assert "Showing your class:" in html
         assert "Division 1" in html and "Batch 1" in html
         assert "Commit &amp; Activity Trend" in html
+        # Students see only their own class, so the division breakdown bar
+        # ("Repository Activity Flow by Division") is meaningless — removed.
+        assert "Repository Activity Flow by Division" not in html
+        assert 'id="activity-sankey"' not in html
+        # Trend defaults to the monthly buckets on every Overview view.
+        assert 'data-trend="monthly" aria-pressed="true"' in html
+        assert "var period = 'monthly';" in html
         assert "Analysis Results" not in html
         assert "Number of Students" in html
         assert "Active Repositories" in html
@@ -509,6 +516,9 @@ class TestFacultyOverviewPersonalization:
         assert 'value="3|1"' in body
         assert 'value="5|1"' not in body  # untaught division gone from filters
         assert 'value="3|2"' not in body  # untaught batch gone from filters
+        # The division breakdown stays for staff (only students lose it).
+        assert "Repository Activity Flow by Division" in body
+        assert 'id="activity-sankey"' in body
 
     def test_admin_sees_whole_fleet(self, class_fleet):
         client, _ = make_client("admin")

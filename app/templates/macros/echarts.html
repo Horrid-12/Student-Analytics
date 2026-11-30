@@ -1006,7 +1006,7 @@ window.__EC_THEME = (function () {
     semester: { weeks: raw.semesters || [], series: raw.semester_series || [], overall: OVERALL.semesters || [] }
   };
 
-  var period = 'semester';
+  var period = 'monthly';
   var selected = [];
 
   /* No selection -> a single campus-wide average line. Otherwise one line per
@@ -1046,7 +1046,7 @@ window.__EC_THEME = (function () {
   function isSelected(key) { return selected.indexOf(key) !== -1; }
   function getSelected() { return selected.slice(); }
 
-  /* Initial (semester) render -> the overall average line. */
+  /* Initial (monthly) render -> the overall average line. */
   render();
 
   /* Page-level bridge for the Overview period tabs + Division/Batch picker. */
@@ -1472,12 +1472,23 @@ window.__EC_THEME = (function () {
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
         formatter: function (info) {
-          if (!info) return '';
-          if (info.seriesName === 'You') {
-            return '<b>You</b><br/>Quality score: ' + Number(raw.own_score || 0).toFixed(1) +
-                   '<br/>Band: ' + esc(bins[info.data[0]].label);
-          }
-          return '<b>' + esc(info.name) + '</b><br/>Students: ' + info.value;
+          /* axis trigger passes one item PER SERIES (an array), never a single
+             object — handle both shapes so the bar and the "You" pin read
+             correctly in the same band. */
+          var list = Array.isArray(info) ? info : [info];
+          var html = '';
+          list.forEach(function (item) {
+            if (!item) return;
+            if (!html) html = '<b>' + esc(item.name) + '</b>';
+            if (item.seriesName === 'You') {
+              var idx = Array.isArray(item.data) ? Number(item.data[0]) : Number(item.dataIndex);
+              html += '<br/><b>You</b>: score ' + Number(raw.own_score || 0).toFixed(1) +
+                      ' &middot; band ' + esc((bins[idx] || {}).label || '');
+            } else {
+              html += '<br/>Students: ' + item.value;
+            }
+          });
+          return html;
         }
       }),
       legend: {
