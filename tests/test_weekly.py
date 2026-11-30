@@ -59,6 +59,14 @@ class TestCountAuthorCommitsSince:
         count, ok = services.count_author_commits_since("o/r", "u", "2026-09-21T00:00:00+00:00", "t")
         assert (count, ok) == (1, True)
 
+    @pytest.mark.parametrize("status", [403, 404, 409, 410, 422, 451])
+    def test_unreadable_repo_counts_zero_not_failure(self, monkeypatch, status):
+        """BUG-162: an empty/deleted/private repo must not poison the account."""
+        monkeypatch.setattr(services, "_cached_get_json", lambda u, t, timeout=None: (status, {}, None))
+        assert services.count_author_commits_since(
+            "o/r", "u", "2026-09-21T00:00:00+00:00", "t"
+        ) == (0, True)
+
 
 class TestWeeklyStore:
     def test_commits_round_trip_and_upsert(self):
@@ -309,6 +317,43 @@ class TestRunWeekly:
         second = weekly.run_weekly(token="t", now=_dt(WEEK_NOW))
         assert second["status"] == "complete" and second["published"] is True
         assert second["top"]["entries"][0]["email"] == "b@c.edu"
+
+    def test_permanent_failure_drains_and_publishes(self, monkeypatch):
+        """BUG-162: one account that always fails retried forever left the run
+        partial for good. A pass that retries every remaining account and
+        counts none now publishes from the stored rows."""
+        from app import weekly
+
+        def always_broken(username, email, since, token):
+            if username == "bbb":
+                return 0, 0, False
+            return 3, 1, True
+
+        self._patch(monkeypatch, {})
+        monkeypatch.setattr(weekly, "count_user_week", always_broken)
+        first = weekly.run_weekly(token="t", now=_dt(WEEK_NOW))
+        assert first["status"] == "partial" and first["failed"] == 1
+        second = weekly.run_weekly(token="t", now=_dt(WEEK_NOW))
+        assert second["status"] == "complete" and second["published"] is True
+        assert second["counted"] == 0 and second["failed"] == 1
+        assert second["top"]["entries"][0]["email"] == "a@c.edu"
+        assert {r["email"] for r in support.get_weekly_commits(second["week_id"])} == {"a@c.edu"}
+
+    def test_rate_limit_never_drains(self, monkeypatch):
+        """A rate limit means retry later, never publish a partial leaderboard."""
+        from app import weekly
+
+        def limited(username, email, since, token):
+            if username == "bbb":
+                raise services.RateLimitError("0")
+            return 3, 1, True
+
+        self._patch(monkeypatch, {})
+        monkeypatch.setattr(weekly, "count_user_week", limited)
+        summary = weekly.run_weekly(token="t", now=_dt(WEEK_NOW))
+        assert summary["rate_limited"] is True
+        assert summary["status"] == "partial" and summary["published"] is False
+        assert support.list_notifications("a@c.edu") == []
 
     def test_empty_fleet_stays_partial(self, monkeypatch):
         from app import weekly

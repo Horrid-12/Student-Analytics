@@ -384,3 +384,32 @@ def test_weekly_sync_script_loop_stops_on_stall(monkeypatch):
     rc = weekly_sync.main(["--app-url", "http://testserver", "--sleep", "0", "--max-passes", "5"])
     assert rc == 1
     assert len(calls) == 1
+
+
+def test_weekly_sync_script_retries_after_rate_limit(monkeypatch):
+    """BUG-162: a rate-limited pass (counted=0, rate_limited=True) must not be
+    mistaken for a stall — the run exits red only after every pass is spent."""
+    import importlib.util
+    script_path = Path(__file__).resolve().parent.parent / ".github" / "scripts" / "weekly_sync.py"
+    spec = importlib.util.spec_from_file_location("weekly_sync", str(script_path))
+    weekly_sync = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(weekly_sync)
+
+    calls = []
+
+    def fake_trigger(app_url, secret, timeout=60.0):
+        calls.append(app_url)
+        return 200, {
+            "week_id": "2026-W47",
+            "label": "Week of Nov 17",
+            "status": "partial",
+            "published": False,
+            "counted": 0,
+            "budget_exhausted": False,
+            "rate_limited": True,
+        }
+
+    monkeypatch.setattr(weekly_sync, "trigger_weekly_sync", fake_trigger)
+    rc = weekly_sync.main(["--app-url", "http://testserver", "--sleep", "0", "--max-passes", "3"])
+    assert rc == 1
+    assert len(calls) == 3

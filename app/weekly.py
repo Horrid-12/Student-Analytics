@@ -383,7 +383,10 @@ def run_weekly(
     Idempotent: a week already published returns an ``already_published``
     summary without touching the network. Resume-safe: accounts already
     counted (status ok) are skipped. Budget-guarded: exceeding ``budget_s``
-    stops cleanly with ``budget_exhausted`` and no publish. Never raises.
+    stops cleanly with ``budget_exhausted`` and no publish. Drained: a pass
+    that retries every remaining account and still counts none publishes from
+    the stored rows, so one permanently broken account can never starve the
+    announcements (BUG-162). Never raises.
     """
     summary: dict = {
         "week_id": "",
@@ -396,6 +399,7 @@ def run_weekly(
         "top": {"kind": "quiet", "entries": [], "commits": 0},
         "published": False,
         "budget_exhausted": False,
+        "rate_limited": False,
         "status": "partial",
     }
     try:
@@ -448,11 +452,19 @@ def run_weekly(
             username = str(user_row.get("github_username") or "").strip()
             try:
                 commits, checked, ok = count_user_week(username, email, since_iso, token)
+            except services.RateLimitError as exc:
+                # Global and retryable: stop the pass so the caller resumes
+                # later instead of publishing a leaderboard that skipped every
+                # account behind the limit (BUG-162).
+                logger.warning("weekly run hit the GitHub rate limit: %s", exc)
+                summary["rate_limited"] = True
+                break
             except Exception as exc:
                 logger.warning("weekly count failed for %s: %s", email, exc)
                 summary["failed"] += 1
                 continue
             if not ok:
+                logger.warning("weekly count unusable for %s (@%s)", email, username)
                 summary["failed"] += 1
                 continue
             try:
@@ -474,7 +486,19 @@ def run_weekly(
         ok_rows = [r for r in stored if isinstance(r, dict)]
         ranked_ids = {str(r.get("email") or "").strip().lower() for r in ok_rows}
         needed = {str(u.get("email") or "").strip().lower() for u in handled}
-        if needed and needed <= ranked_ids:
+        # The queue is drained when every account was retried in this pass and
+        # none of them could be counted: what is left is permanently broken,
+        # so publish with what we have instead of staying partial forever
+        # (BUG-162). A rate limit or an exhausted budget is NOT drained — both
+        # mean "retry later", never "give up on the rest of the fleet".
+        drained = (
+            bool(needed - ranked_ids)
+            and bool(ok_rows)
+            and summary["counted"] == 0
+            and not summary["budget_exhausted"]
+            and not summary["rate_limited"]
+        )
+        if needed and (needed <= ranked_ids or drained):
             ranked = [
                 {"email": r.get("email"), "username": r.get("username"),
                  "name": next((str(u.get("name") or "") for u in handled

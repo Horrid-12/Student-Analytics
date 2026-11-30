@@ -127,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         if status in ("complete", "already_published"):
             break
 
-        if not summary.get("budget_exhausted") and counted == 0:
+        if not summary.get("budget_exhausted") and not summary.get("rate_limited") and counted == 0:
             print("No further accounts could be counted in this pass; stopping loop.")
             break
 
@@ -190,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
         print("✓ Weekly leaderboard announcements completed successfully.")
         return 0
     else:
-        print(f"⚠️ Weekly sync ended with partial status: {status}")
+        print(f"⚠️ Weekly sync ended with partial status: {status} (failed accounts: {failed})")
         return 1
 
 

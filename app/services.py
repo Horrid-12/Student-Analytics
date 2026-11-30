@@ -630,6 +630,11 @@ TEAM_CONTRIBUTION_TYPES = {
 COMMITS_PER_PAGE = 100
 COMMITS_MAX_PAGES = 10  # 1000-commit cap per repo; the API returns newest-first
 # so the 30/90-day windows stay exact even past the cap.
+#: Statuses meaning "this repo can never be listed for this author": empty
+#: repo (409), gone/renamed/private/blocked (403/404/410/451) and validation
+#: failures from a malformed snapshot URL (422). Permanent, not retryable —
+#: rate-limit and 5xx statuses are handled separately above/below.
+REPO_UNREADABLE_STATUS = frozenset({403, 404, 409, 410, 422, 451})
 
 
 def get_repo_author_commits(
@@ -693,6 +698,12 @@ def count_author_commits_since(
             timeout=15,
         )
         check_rate_limit_parts(status_code, response_headers)
+        if status_code in REPO_UNREADABLE_STATUS:
+            # BUG-162: a deleted/renamed/private/empty repo used to poison the
+            # whole account (``ok=False``), and a weekly run could then never
+            # finish because that account was retried and failed forever.
+            # Nothing is countable here, so the repo contributes 0 commits.
+            return 0, True
         if status_code != 200 or not isinstance(payload, list):
             return 0, False
         if not payload:
