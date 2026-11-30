@@ -649,6 +649,154 @@
   .student-modal-close:hover {
     border-color: var(--blue);
   }
+  /* Student insights reuse the standard 380px chart box; only the empty
+     state and the action-card text need page-local rules. */
+  .insight-empty {
+    height: 380px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .insight-empty > div {
+    text-align: center;
+  }
+  .insight-actions .metric-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 146px;
+  }
+  .insight-action-badge {
+    align-self: flex-start;
+    font-size: 11px;
+    line-height: 1.2;
+    padding: 4px 10px;
+  }
+  .insight-action-title {
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 800;
+    line-height: 1.3;
+  }
+  .insight-action-detail {
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+  /* Next best actions: each card expands into its own repo/statistics panel. */
+  .insight-action-toggle {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .insight-action-toggle:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 4px;
+    border-radius: 8px;
+  }
+  .insight-action-toggle .insight-action-title,
+  .insight-action-toggle .insight-action-detail {
+    display: block;
+  }
+  .insight-action-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+    color: var(--blue);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .insight-action-chevron {
+    display: inline-block;
+    transition: transform 160ms ease;
+  }
+  .insight-action-toggle[aria-expanded="true"] .insight-action-chevron {
+    transform: rotate(180deg);
+  }
+  .insight-action-panel {
+    margin-top: 14px;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--card-soft);
+  }
+  .insight-action-panel[hidden] { display: none; }
+  .insight-action-panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .insight-action-panel-title { color: var(--text); font-size: 15px; font-weight: 800; }
+  .insight-action-panel-sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .insight-action-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .insight-action-stats strong { color: var(--text); }
+  .insight-action-note { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+  .insight-action-table-wrap {
+    max-height: 340px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--card);
+  }
+  .insight-action-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .insight-action-table th,
+  .insight-action-table td {
+    padding: 9px 12px;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid var(--border);
+  }
+  .insight-action-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--card-soft);
+    color: var(--muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .insight-action-table tbody tr:last-child td { border-bottom: 0; }
+  .insight-action-table a { color: var(--blue); font-weight: 700; text-decoration: none; }
+  .insight-action-table a:hover { text-decoration: underline; }
+  .insight-action-repo-sub { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+  .insight-action-empty {
+    padding: 14px;
+    border-radius: 10px;
+    background: var(--card);
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .badge-muted { color: var(--muted); background: var(--icon-bg); border-color: var(--icon-border); }
+  @media (max-width: 760px) {
+    .insight-action-table-wrap { overflow-x: auto; }
+    .insight-action-table { min-width: 620px; }
+  }
+
   @media (max-width: 1100px) {
     .stats-grid {
       grid-template-columns: 1fr;
@@ -684,7 +832,13 @@
     <div style="font-size: 13px; color: var(--text);">Showing the whole fleet — <a href="/onboarding" style="color: var(--blue); font-weight: 600;">set the divisions and batches you teach</a> to personalize this dashboard.</div>
 </div>
 {% endif %}
+{% if student_class %}
+<div class="auth-notice" style="margin-bottom: 20px; display: flex; align-items: center; gap: 12px; background-color: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.35); padding: 12px 16px; border-radius: 8px;">
+    <div style="font-size: 13px; color: var(--text);">Showing your class: <strong>{{ student_class }}</strong> — every number and graph below is limited to this class.</div>
+</div>
+{% endif %}
 {% if complete and payload %}
+{% if not student_class %}
 <form class="filter-bar" method="get">
   <input type="hidden" name="roster" value="{{ roster_id }}">
   <input type="hidden" name="mine" value="{{ mine }}">
@@ -702,6 +856,7 @@
   <button class="btn" type="submit">Apply</button>
   <a class="btn" href="/overview?roster={{ roster_id }}">Clear</a>
 </form>
+{% endif %}
 <div id="previous-results">
 <section class="panel">
   <div class="overview-title-row">
@@ -820,6 +975,7 @@
   })();
 </script>
 
+{% if not student_class %}
 <section class="panel panel--info">
   <div class="panel-title">Statistics</div>
   <div class="stats-grid">
@@ -972,6 +1128,7 @@
     })();
   })();
 </script>
+{% endif %}
 
 <section class="panel panel--info">
   <div class="radar-header">
@@ -987,6 +1144,16 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
       </button>
       <div id="radar-compare-panel" class="radar-compare-panel" hidden>
+        {% if student_class %}
+        <div class="radar-compare-section">Classmates</div>
+        <div class="radar-compare-box">
+          {% for peer in payload.radar_data.compare_students %}
+          <button type="button" class="radar-compare-row" data-compare-key="{{ peer.key }}">{{ peer.name }}</button>
+          {% else %}
+          <span class="radar-compare-row">No classmates to compare yet.</span>
+          {% endfor %}
+        </div>
+        {% else %}
         {% if payload.radar_data.has_current %}
         <div class="radar-compare-box">
           <button type="button" class="radar-compare-row" data-compare-key="current">{{ payload.radar_data.current_label }}</button>
@@ -1006,12 +1173,13 @@
           </span>
         </div>
         {% endfor %}
+        {% endif %}
       </div>
       <button type="button" id="radar-clear-btn" class="radar-clear-btn" aria-label="Clear all comparison filters">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         Clear Filters
       </button>
-      <div id="radar-hint" class="radar-hint">Maximum 4 classes can be compared at the same time.</div>
+      <div id="radar-hint" class="radar-hint">{% if student_class %}You plus 3 classmates can be compared at the same time.{% else %}Maximum 4 classes can be compared at the same time.{% endif %}</div>
     </div>
   </div>
   <div class="radar-grid">
@@ -1039,6 +1207,8 @@
 <script>
   (function () {
     // Class Metrics Radar: cohort comparison picker + interactive pill legend.
+    // Faculty compare classes; students compare themselves with classmates.
+    var STUDENT_SCOPE = {{ 'true' if student_class else 'false' }};
     function byId(id) { return document.getElementById(id); }
     var compareBtn = byId('radar-compare-btn');
     var comparePanel = byId('radar-compare-panel');
@@ -1051,8 +1221,9 @@
     var bridge = null;
     var hintTimer = null;
     var kindOf = {};
-    // How many compared classes the radar + card grid allow.
-    var MAX_CMP = 4;
+    // How many compared classes the radar + card grid allow. Students keep
+    // their own card pinned, so they get 3 classmates + You = 4 cards.
+    var MAX_CMP = STUDENT_SCOPE ? 3 : 4;
 
     function showHint() {
       hintEl.classList.add('show');
@@ -1106,9 +1277,11 @@
       var compared = active.filter(function (key) { return kindOf[key] === 'cohort'; });
       var datasets;
       if (compared.length) {
-        datasets = compared.slice(0, MAX_CMP);
+        // Students always keep their own card next to the picked peers.
+        var pinned = STUDENT_SCOPE ? active.filter(function (key) { return kindOf[key] === 'you'; }) : [];
+        datasets = pinned.concat(compared.slice(0, MAX_CMP));
       } else {
-        datasets = active.filter(function (key) { return kindOf[key] === 'current' || kindOf[key] === 'overall'; });
+        datasets = active.filter(function (key) { return kindOf[key] === 'current' || kindOf[key] === 'overall' || kindOf[key] === 'you'; });
         if (!datasets.length) datasets = ['overall'];
       }
       var html = '';
@@ -1120,13 +1293,16 @@
         html += cardHtml(cls, key, col, fmtNum(s.values[0]), fmtNum(s.values[3]));
       });
       cardsEl.setAttribute('data-layout', datasets.length <= 1 ? 'stack' : 'grid');
-      cardsEl.setAttribute('data-density', compared.length === 2 ? 'two' : (compared.length === 3 ? 'three' : (compared.length >= 4 ? 'many' : 'one')));
+      var n = datasets.length;
+      cardsEl.setAttribute('data-density', n <= 1 ? 'one' : (n === 2 ? 'two' : (n === 3 ? 'three' : 'many')));
       cardsEl.innerHTML = html;
     }
 
     function updateClearBtn() {
       if (!clearBtn || !bridge) return;
-      var active = bridge.getActive();
+      var active = bridge.getActive().filter(function (key) {
+        return !STUDENT_SCOPE || kindOf[key] === 'cohort';
+      });
       if (active.length > 0) {
         clearBtn.classList.add('visible');
       } else {
@@ -1144,11 +1320,13 @@
         var s = byKey[key];
         if (!s) return;
         var muted = s.kind === 'overall' ? ' radar-pill-muted' : '';
+        // Baseline series (own class / you) stay pinned for students.
+        var pinned = STUDENT_SCOPE && (s.kind === 'current' || s.kind === 'you');
         html +=
           '<span class="radar-pill' + muted + '">' +
             '<span class="radar-dot" style="background:' + bridge.colorFor(key) + '"></span>' +
             '<span>' + s.label + '</span>' +
-            '<button type="button" class="radar-x" data-key="' + key + '" aria-label="Remove ' + s.label + '">&times;</button>' +
+            (pinned ? '' : '<button type="button" class="radar-x" data-key="' + key + '" aria-label="Remove ' + s.label + '">&times;</button>') +
           '</span>';
       });
       legendEl.innerHTML = html;
@@ -1193,7 +1371,10 @@
       clearBtn.addEventListener('click', function () {
         if (!bridge) return;
         var active = bridge.getActive().slice();
-        active.forEach(function (key) { bridge.removeSeries(key); });
+        active.forEach(function (key) {
+          if (STUDENT_SCOPE && kindOf[key] !== 'cohort') return;
+          bridge.removeSeries(key);
+        });
         updateLegend();
       });
     }
@@ -1246,8 +1427,8 @@
     <div class="panel-title">Commit &amp; Activity Trend</div>
     <div class="activity-tabs" role="group" aria-label="Trend period">
       <button type="button" class="activity-tab" data-trend="weekly" aria-pressed="false">Weekly</button>
-      <button type="button" class="activity-tab" data-trend="monthly" aria-pressed="false">Monthly</button>
-      <button type="button" class="activity-tab" data-trend="semester" aria-pressed="true">Semester</button>
+      <button type="button" class="activity-tab" data-trend="monthly" aria-pressed="true">Monthly</button>
+      <button type="button" class="activity-tab" data-trend="semester" aria-pressed="false">Semester</button>
     </div>
   </div>
   <div class="two-col-grid">
@@ -1258,10 +1439,12 @@
       <div class="panel-title">Top 10 Languages</div>
       {{ ec.bubble('language-bubble', payload.bubble_data) }}
     </div>
+    {% if not student_class %}
     <div class="full-width">
       <div class="panel-minor-title">Repository Activity Flow by Division</div>
       {{ ec.sankey('activity-sankey', payload.sankey_data) }}
     </div>
+    {% endif %}
   </div>
 </section>
 <script>
@@ -1280,6 +1463,168 @@
     });
   })();
 </script>
+
+{% if student_class and payload.student_insights %}
+{% set si = payload.student_insights %}
+<section class="panel student-insights">
+  <div class="trend-header">
+    <div class="panel-title">Your activity over time</div>
+    <div class="activity-tabs" role="group" aria-label="Your activity period">
+      <button type="button" class="activity-tab" data-student-activity="weekly" aria-pressed="true">Weekly</button>
+      <button type="button" class="activity-tab" data-student-activity="monthly" aria-pressed="false">Monthly</button>
+    </div>
+  </div>
+  {{ ec.student_activity('student-activity', si.activity) }}
+</section>
+
+<section class="panel student-insights">
+  <div class="panel-title">Your progress</div>
+  <div class="two-col-grid">
+    <div>
+      <div class="panel-minor-title">Where you stand</div>
+      {{ ec.student_stand('student-stand', si.stand) }}
+    </div>
+    <div>
+      <div class="panel-minor-title">Your language mix</div>
+      {{ ec.student_language('student-language', si.languages) }}
+    </div>
+    <div>
+      <div class="panel-minor-title">Contribution breakdown</div>
+      {{ ec.student_contribution('student-contribution', si.contribution) }}
+    </div>
+    <div>
+      <div class="panel-minor-title">Class distribution + your marker</div>
+      {{ ec.student_distribution('student-distribution', si.distribution) }}
+    </div>
+  </div>
+</section>
+
+<section class="panel student-insights">
+  <div class="panel-title">Next best actions</div>
+  <div class="metric-grid metric-grid-4 insight-actions">
+    {% for action in si.actions %}
+    <div class="metric-card insight-action">
+      <button type="button" class="insight-action-toggle" data-insight-action="{{ loop.index }}"
+              aria-expanded="false" aria-controls="insight-action-panel-{{ loop.index }}">
+        <span class="badge badge-{{ action.tone }} insight-action-badge">{{ action.badge }}</span>
+        <span>
+          <span class="insight-action-title">{{ action.title }}</span>
+          <span class="insight-action-detail">{{ action.detail }}</span>
+          <span class="insight-action-cta">
+            {% if action.stats.count %}View {{ action.stats.count }} repo{{ '' if action.stats.count == 1 else 's' }}{% else %}No repos to show{% endif %}
+            <span class="insight-action-chevron" aria-hidden="true">&#9662;</span>
+          </span>
+        </span>
+      </button>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="insight-action-panels">
+    {% for action in si.actions %}
+    <div class="insight-action-panel" id="insight-action-panel-{{ loop.index }}"
+         data-insight-panel="{{ loop.index }}" hidden>
+      <div class="insight-action-panel-head">
+        <div>
+          <div class="insight-action-panel-title">{{ action.title }}</div>
+          <div class="insight-action-panel-sub">{{ action.detail }}</div>
+        </div>
+        {% if action.stats.count %}
+        <div class="insight-action-stats">
+          <span><strong>{{ action.stats.count }}</strong> repo{{ '' if action.stats.count == 1 else 's' }}</span>
+          <span><strong>{{ action.stats.stars }}</strong> stars</span>
+          <span><strong>{{ action.stats.commits }}</strong> commits</span>
+          <span><strong>{{ action.stats.prs }}</strong> PRs</span>
+          {% if action.stats.avg_score is not none %}<span>avg quality <strong>{{ action.stats.avg_score }}</strong></span>{% endif %}
+        </div>
+        {% endif %}
+      </div>
+      {% if action.note %}<div class="insight-action-note">{{ action.note }}</div>{% endif %}
+      {% if action.repos %}
+      <div class="insight-action-table-wrap">
+        <table class="insight-action-table">
+          <thead>
+            <tr>
+              <th>Repository</th>
+              <th>Quality</th>
+              <th>Stars</th>
+              <th>Commits</th>
+              <th>PRs</th>
+              <th>Updated</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for repo in action.repos %}
+            <tr>
+              <td>
+                {% if repo.url %}<a href="{{ repo.url }}" target="_blank" rel="noopener noreferrer">{{ repo.name or 'Repository' }}</a>{% else %}{{ repo.name or 'Repository' }}{% endif %}
+                <span class="insight-action-repo-sub">
+                  {% if repo.language %}{{ repo.language }} &middot; {% endif %}
+                  {% if repo.readme %}README{% else %}README missing{% endif %}
+                  {% if repo.status %} &middot; {{ repo.status }}{% endif %}
+                  {% if repo.days_stale is not none and repo.days_stale > 180 %} &middot; quiet {{ repo.days_stale }} days{% endif %}
+                </span>
+              </td>
+              <td>
+                {% if repo.band %}<span class="badge badge-{{ repo.band_tone }}">{{ repo.band }}</span>{% endif %}
+                {% if repo.score is not none %}<span class="insight-action-repo-sub">{{ repo.score }} / 100</span>{% endif %}
+              </td>
+              <td>{{ repo.stars }}</td>
+              <td>{{ repo.commits }}</td>
+              <td>{{ repo.prs }}</td>
+              <td>{{ repo.updated or '—' }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="insight-action-empty">{{ action.empty_message }}</div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+<script>
+  (function () {
+    // Student activity: same capsule toggle behaviour as the class trend chart.
+    document.addEventListener('click', function (event) {
+      var btn = event.target.closest ? event.target.closest('[data-student-activity]') : null;
+      if (!btn) return;
+      var group = btn.closest('.activity-tabs');
+      if (!group) return;
+      group.querySelectorAll('[data-student-activity]').forEach(function (other) {
+        other.setAttribute('aria-pressed', other === btn ? 'true' : 'false');
+      });
+      var bridge = window.__chartBridge && window.__chartBridge['student-activity'];
+      if (bridge && bridge.setPeriod) bridge.setPeriod(btn.getAttribute('data-student-activity'));
+    });
+  })();
+
+  (function () {
+    // Next best actions: one accordion panel at a time, collapsed by default.
+    var cards = document.querySelectorAll('[data-insight-action]');
+    var panels = document.querySelectorAll('[data-insight-panel]');
+    if (!cards.length || !panels.length) return;
+    function closeAll() {
+      panels.forEach(function (panel) { panel.hidden = true; });
+      cards.forEach(function (card) { card.setAttribute('aria-expanded', 'false'); });
+    }
+    document.addEventListener('click', function (event) {
+      var btn = event.target.closest ? event.target.closest('[data-insight-action]') : null;
+      if (!btn) return;
+      var id = btn.getAttribute('data-insight-action');
+      var panel = document.querySelector('[data-insight-panel="' + id + '"]');
+      if (!panel) return;
+      var wasOpen = !panel.hidden;
+      closeAll();
+      if (!wasOpen) {
+        panel.hidden = false;
+        btn.setAttribute('aria-expanded', 'true');
+      }
+    });
+  })();
+</script>
+{% endif %}
 
 {% if profile %}
   {% set p = profile %}
