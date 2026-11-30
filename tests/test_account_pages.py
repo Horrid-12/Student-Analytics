@@ -120,6 +120,11 @@ class TestStudentPages:
         # Trend defaults to the monthly buckets on every Overview view.
         assert 'data-trend="monthly" aria-pressed="true"' in html
         assert "var period = 'monthly';" in html
+        # Class-wide Statistics panel is staff-only; students get the peer
+        # radar under the Class Metrics Radar instead.
+        assert 'id="statistics-pie"' not in html
+        assert 'id="student-peer-radar"' in html
+        assert "Peer to peer comparison" in html
         assert "Analysis Results" not in html
         assert "Number of Students" in html
         assert "Active Repositories" in html
@@ -519,6 +524,10 @@ class TestFacultyOverviewPersonalization:
         # The division breakdown stays for staff (only students lose it).
         assert "Repository Activity Flow by Division" in body
         assert 'id="activity-sankey"' in body
+        # Class-wide Statistics + student peer radar stay role-specific.
+        assert 'id="statistics-pie"' in body
+        assert 'id="student-peer-radar"' not in body
+        assert "Peer to peer comparison" not in body
 
     def test_admin_sees_whole_fleet(self, class_fleet):
         client, _ = make_client("admin")

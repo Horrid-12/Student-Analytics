@@ -183,6 +183,12 @@
   }
 
   /* Class Metrics Radar: multi-series comparison header + cohort legend. */
+  .radar-peer-title { margin: 14px 0 2px; }
+  .radar-peer-caption {
+    margin: 0 0 4px;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
   .radar-header {
     display: flex;
     align-items: center;
@@ -975,6 +981,7 @@
   })();
 </script>
 
+{% if not student_class %}
 <section class="panel panel--info">
   <div class="panel-title">Statistics</div>
   <div class="stats-grid">
@@ -1127,6 +1134,7 @@
     })();
   })();
 </script>
+{% endif %}
 
 <section class="panel panel--info">
   <div class="radar-header">
@@ -1177,6 +1185,11 @@
     </div>
     <div class="system-grid" id="radar-compare-cards" aria-live="polite"></div>
   </div>
+  {% if student_class and payload.student_insights and payload.student_insights.peer_radar %}
+  <div class="panel-minor-title radar-peer-title">Peer to peer comparison</div>
+  <p class="radar-peer-caption">Your five values (solid) against your class average (dashed) on the same axes as the class radar above.</p>
+  {{ ec.student_peer('student-peer-radar', payload.student_insights.peer_radar) }}
+  {% endif %}
   <div class="panel-info-corner">
     {% call help.info('avg-quality', 'Average Quality Score', 'How the average quality score is calculated') %}
       <p>The <b>Quality Score</b> axis averages the Repository Quality Score (0&ndash;100) across the cohort's owned repositories. Each repository is scored on nine categories:</p>

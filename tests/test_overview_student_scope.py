@@ -102,7 +102,8 @@ def test_student_overview_shows_only_own_class(fleet, tmp_path, monkeypatch):
 
     assert "Showing your class:" in body
     assert "Division 1" in body and "Batch 1" in body
-    assert "Alice Example" in body
+    # Student names come from the staff-only Statistics panel, which a
+    # student view no longer renders (privacy + noise).
     assert "Bob Other" not in body
     assert _student_count(body)
     # Every cohort control is gone, including the "All students" baseline.
@@ -139,7 +140,7 @@ def test_faculty_overview_keeps_full_fleet_and_filters(fleet, tmp_path, monkeypa
     assert "Your activity over time" not in body
 
 
-def test_student_overview_adds_all_six_personal_displays(fleet, tmp_path, monkeypatch):
+def test_student_overview_adds_all_personal_displays(fleet, tmp_path, monkeypatch):
     client = _login(tmp_path, monkeypatch, "alice@college.edu", "student")
     body = client.get("/overview").text
 
@@ -149,6 +150,7 @@ def test_student_overview_adds_all_six_personal_displays(fleet, tmp_path, monkey
         'id="student-language"',
         'id="student-contribution"',
         'id="student-distribution"',
+        'id="student-peer-radar"',
         "Next best actions",
     ):
         assert marker in body
@@ -157,6 +159,11 @@ def test_student_overview_adds_all_six_personal_displays(fleet, tmp_path, monkey
     assert "Your language mix" in body
     assert "Contribution breakdown" in body
     assert "Class distribution + your marker" in body
+    assert "Peer to peer comparison" in body
+    # The class-wide Statistics panel is staff-only (students only see their
+    # own class, so a class-health donut + peer call-out list is noise).
+    assert 'id="statistics-pie"' not in body
+    assert "Class Health" not in body
     # Own-data markers: Alice's Python repos, her missing README and HR gap.
     assert '"name": "Python"' in body
     assert "Add a README" in body
@@ -184,6 +191,22 @@ def test_student_insights_use_only_own_repositories(fleet):
     # No classmate names or handles leak into any student-only data.
     assert "Bob" not in str(insights)
     assert "bob-dev" not in str(insights)
+
+
+def test_student_peer_radar_compares_you_to_the_class(fleet):
+    from app import views
+
+    view = _fleet()
+    own = views.find_own_student_row(view["students"], "alice@college.edu")
+    radar = views.student_overview_insights(view, own)["peer_radar"]
+
+    assert [s["label"] for s in radar["series"]] == ["Class average", "You"]
+    assert [m["name"] for m in radar["metrics"]] == list(views.RADAR_METRIC_NAMES)
+    assert radar["students"] == 2  # Alice + Bob only, never the whole fleet
+    you = radar["series"][1]["values"]
+    assert you[0] == 3.0  # owned + contributed repos
+    assert you[3] == 68.0  # own mean repo quality
+    assert "Bob" not in str(radar) and "bob-dev" not in str(radar)
 
 
 def test_student_actions_carry_repo_drilldown(fleet):

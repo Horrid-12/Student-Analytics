@@ -1183,7 +1183,7 @@ def _insight_action_stats(repos: list[dict]) -> dict:
 
 
 def student_overview_insights(view, own_row) -> dict:
-    """Build the six student-only Overview displays from a class-scoped view.
+    """Build the seven student-only Overview displays from a class-scoped view.
 
     Every number comes from the student's own roster row / repositories, with
     class benchmarks measured from the same class-scoped view. No other
@@ -1288,7 +1288,39 @@ def student_overview_insights(view, own_row) -> dict:
     if distribution["students"] == 0:
         distribution = {}
 
-    # 6 — Next best actions: repo-quality gaps first, then account gaps.
+    # 6 — Peer to peer comparison: the student's own five radar values against
+    # the same class average the Class Metrics Radar shows. Same formulas
+    # (`_radar_metric_values`) so the two polygons are directly comparable.
+    own_students = pd.DataFrame()
+    if username and not students.empty and "GitHub_Username" in students.columns:
+        own_students = students[
+            students["GitHub_Username"].astype(str).str.strip().str.lstrip("@").str.lower() == username.lower()
+        ]
+    peer_radar = {}
+    if not students.empty:
+        class_values = _radar_metric_values(students, repos)
+        own_values = _radar_metric_values(own_students, own_repos)
+
+        def _peer_max(axis_idx: int, floor: float) -> float:
+            peak = max(class_values[axis_idx], own_values[axis_idx], 0.0) * 1.5
+            return round(max(peak, floor), 1)
+
+        peer_radar = {
+            "metrics": [
+                {"name": RADAR_METRIC_NAMES[0], "max": _peer_max(0, 5), "unit": ""},
+                {"name": RADAR_METRIC_NAMES[1], "max": _peer_max(1, 10), "unit": ""},
+                {"name": RADAR_METRIC_NAMES[2], "max": 100, "unit": "%"},
+                {"name": RADAR_METRIC_NAMES[3], "max": 100, "unit": ""},
+                {"name": RADAR_METRIC_NAMES[4], "max": 100, "unit": "%"},
+            ],
+            "series": [
+                {"key": "class", "label": "Class average", "values": class_values},
+                {"key": "you", "label": "You", "values": own_values},
+            ],
+            "students": int(len(students)),
+        }
+
+    # 7 — Next best actions: repo-quality gaps first, then account gaps.
     # Each card keeps the concrete repos behind its count so the Overview can
     # expand it in place. Only the signed-in student's own repos go into this
     # payload — teammates' repo identities are never exposed here.
@@ -1366,6 +1398,7 @@ def student_overview_insights(view, own_row) -> dict:
         "languages": language_counts,
         "contribution": contribution,
         "distribution": distribution,
+        "peer_radar": peer_radar,
         "actions": actions,
     }
 
