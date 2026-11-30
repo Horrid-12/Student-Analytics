@@ -11,7 +11,7 @@ upstash-redis==1.8.0
 pandas==3.0.5
 openpyxl==3.1.5
 xlrd==2.0.2
-python-multipart==0.0.32
+python-multipart==0.0.34
 psycopg[binary]==3.2.10
 psycopg-pool==3.3.3
 # AES-GCM sealing of the in-progress sign-up draft (app/secure_draft.py) —
