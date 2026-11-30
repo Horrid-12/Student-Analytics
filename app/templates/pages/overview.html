@@ -183,12 +183,6 @@
   }
 
   /* Class Metrics Radar: multi-series comparison header + cohort legend. */
-  .radar-peer-title { margin: 14px 0 2px; }
-  .radar-peer-caption {
-    margin: 0 0 4px;
-    color: var(--muted);
-    font-size: 12.5px;
-  }
   .radar-header {
     display: flex;
     align-items: center;
@@ -1144,13 +1138,22 @@
     <div id="radar-legend-box" class="radar-legend-box">
       <div id="radar-legend" class="radar-legend"></div>
     </div>
-    {% if not student_class %}
     <div class="radar-controls">
       <button type="button" id="radar-compare-btn" class="radar-compare-btn" aria-haspopup="true" aria-expanded="false">
         Compare
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
       </button>
       <div id="radar-compare-panel" class="radar-compare-panel" hidden>
+        {% if student_class %}
+        <div class="radar-compare-section">Classmates</div>
+        <div class="radar-compare-box">
+          {% for peer in payload.radar_data.compare_students %}
+          <button type="button" class="radar-compare-row" data-compare-key="{{ peer.key }}">{{ peer.name }}</button>
+          {% else %}
+          <span class="radar-compare-row">No classmates to compare yet.</span>
+          {% endfor %}
+        </div>
+        {% else %}
         {% if payload.radar_data.has_current %}
         <div class="radar-compare-box">
           <button type="button" class="radar-compare-row" data-compare-key="current">{{ payload.radar_data.current_label }}</button>
@@ -1170,14 +1173,14 @@
           </span>
         </div>
         {% endfor %}
+        {% endif %}
       </div>
       <button type="button" id="radar-clear-btn" class="radar-clear-btn" aria-label="Clear all comparison filters">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         Clear Filters
       </button>
-      <div id="radar-hint" class="radar-hint">Maximum 4 classes can be compared at the same time.</div>
+      <div id="radar-hint" class="radar-hint">{% if student_class %}You plus 3 classmates can be compared at the same time.{% else %}Maximum 4 classes can be compared at the same time.{% endif %}</div>
     </div>
-    {% endif %}
   </div>
   <div class="radar-grid">
     <div>
@@ -1185,11 +1188,6 @@
     </div>
     <div class="system-grid" id="radar-compare-cards" aria-live="polite"></div>
   </div>
-  {% if student_class and payload.student_insights and payload.student_insights.peer_radar %}
-  <div class="panel-minor-title radar-peer-title">Peer to peer comparison</div>
-  <p class="radar-peer-caption">Your five values (solid) against your class average (dashed) on the same axes as the class radar above.</p>
-  {{ ec.student_peer('student-peer-radar', payload.student_insights.peer_radar) }}
-  {% endif %}
   <div class="panel-info-corner">
     {% call help.info('avg-quality', 'Average Quality Score', 'How the average quality score is calculated') %}
       <p>The <b>Quality Score</b> axis averages the Repository Quality Score (0&ndash;100) across the cohort's owned repositories. Each repository is scored on nine categories:</p>
@@ -1209,7 +1207,7 @@
 <script>
   (function () {
     // Class Metrics Radar: cohort comparison picker + interactive pill legend.
-    // Students see a single fixed class series — no picker and no removable pill.
+    // Faculty compare classes; students compare themselves with classmates.
     var STUDENT_SCOPE = {{ 'true' if student_class else 'false' }};
     function byId(id) { return document.getElementById(id); }
     var compareBtn = byId('radar-compare-btn');
@@ -1223,8 +1221,9 @@
     var bridge = null;
     var hintTimer = null;
     var kindOf = {};
-    // How many compared classes the radar + card grid allow.
-    var MAX_CMP = 4;
+    // How many compared classes the radar + card grid allow. Students keep
+    // their own card pinned, so they get 3 classmates + You = 4 cards.
+    var MAX_CMP = STUDENT_SCOPE ? 3 : 4;
 
     function showHint() {
       hintEl.classList.add('show');
@@ -1278,9 +1277,11 @@
       var compared = active.filter(function (key) { return kindOf[key] === 'cohort'; });
       var datasets;
       if (compared.length) {
-        datasets = compared.slice(0, MAX_CMP);
+        // Students always keep their own card next to the picked peers.
+        var pinned = STUDENT_SCOPE ? active.filter(function (key) { return kindOf[key] === 'you'; }) : [];
+        datasets = pinned.concat(compared.slice(0, MAX_CMP));
       } else {
-        datasets = active.filter(function (key) { return kindOf[key] === 'current' || kindOf[key] === 'overall'; });
+        datasets = active.filter(function (key) { return kindOf[key] === 'current' || kindOf[key] === 'overall' || kindOf[key] === 'you'; });
         if (!datasets.length) datasets = ['overall'];
       }
       var html = '';
@@ -1292,13 +1293,16 @@
         html += cardHtml(cls, key, col, fmtNum(s.values[0]), fmtNum(s.values[3]));
       });
       cardsEl.setAttribute('data-layout', datasets.length <= 1 ? 'stack' : 'grid');
-      cardsEl.setAttribute('data-density', compared.length === 2 ? 'two' : (compared.length === 3 ? 'three' : (compared.length >= 4 ? 'many' : 'one')));
+      var n = datasets.length;
+      cardsEl.setAttribute('data-density', n <= 1 ? 'one' : (n === 2 ? 'two' : (n === 3 ? 'three' : 'many')));
       cardsEl.innerHTML = html;
     }
 
     function updateClearBtn() {
       if (!clearBtn || !bridge) return;
-      var active = bridge.getActive();
+      var active = bridge.getActive().filter(function (key) {
+        return !STUDENT_SCOPE || kindOf[key] === 'cohort';
+      });
       if (active.length > 0) {
         clearBtn.classList.add('visible');
       } else {
@@ -1316,11 +1320,13 @@
         var s = byKey[key];
         if (!s) return;
         var muted = s.kind === 'overall' ? ' radar-pill-muted' : '';
+        // Baseline series (own class / you) stay pinned for students.
+        var pinned = STUDENT_SCOPE && (s.kind === 'current' || s.kind === 'you');
         html +=
           '<span class="radar-pill' + muted + '">' +
             '<span class="radar-dot" style="background:' + bridge.colorFor(key) + '"></span>' +
             '<span>' + s.label + '</span>' +
-            '<button type="button" class="radar-x" data-key="' + key + '" aria-label="Remove ' + s.label + '">&times;</button>' +
+            (pinned ? '' : '<button type="button" class="radar-x" data-key="' + key + '" aria-label="Remove ' + s.label + '">&times;</button>') +
           '</span>';
       });
       legendEl.innerHTML = html;
@@ -1353,7 +1359,7 @@
 
     // Pill ✕ buttons remove the cohort from the comparison.
     document.addEventListener('click', function (event) {
-      if (!bridge || STUDENT_SCOPE) return;
+      if (!bridge) return;
       var x = event.target.closest ? event.target.closest('.radar-x') : null;
       if (!x) return;
       bridge.removeSeries(x.getAttribute('data-key'));
@@ -1365,7 +1371,10 @@
       clearBtn.addEventListener('click', function () {
         if (!bridge) return;
         var active = bridge.getActive().slice();
-        active.forEach(function (key) { bridge.removeSeries(key); });
+        active.forEach(function (key) {
+          if (STUDENT_SCOPE && kindOf[key] !== 'cohort') return;
+          bridge.removeSeries(key);
+        });
         updateLegend();
       });
     }

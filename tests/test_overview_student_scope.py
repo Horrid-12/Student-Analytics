@@ -110,7 +110,9 @@ def test_student_overview_shows_only_own_class(fleet, tmp_path, monkeypatch):
     assert 'name="pair"' not in body
     assert 'name="semester"' not in body
     assert 'id="cf-btn"' not in body
-    assert 'id="radar-compare-btn"' not in body
+    # Peer comparison: the radar Compare control exists, but only classmates
+    # are offered — never the whole-roster baseline or another class.
+    assert 'id="radar-compare-btn"' in body
     assert 'data-compare-key="overall"' not in body
 
 
@@ -124,6 +126,19 @@ def test_student_query_params_cannot_change_class(fleet, tmp_path, monkeypatch):
     assert "Showing your class:" in body
     assert "Division 1" in body and "Batch 1" in body
     assert "Bob Other" not in body
+
+
+def test_student_compare_dropdown_lists_classmates(fleet, tmp_path, monkeypatch):
+    same_class = _fleet()
+    same_class["students"]["Division"] = "1"
+    same_class["students"]["Batch"] = "1"
+    monkeypatch.setattr(main, "_fleet_view", lambda request, roster="": same_class)
+    client = _login(tmp_path, monkeypatch, "alice@college.edu", "student")
+    body = client.get("/overview").text
+
+    assert 'data-compare-key="peer|2222222222"' in body
+    assert "Bob Other" in body  # classmate name in the Compare dropdown
+    assert "bob-dev" not in body  # but never the handle
 
 
 def test_faculty_overview_keeps_full_fleet_and_filters(fleet, tmp_path, monkeypatch):
@@ -150,7 +165,6 @@ def test_student_overview_adds_all_personal_displays(fleet, tmp_path, monkeypatc
         'id="student-language"',
         'id="student-contribution"',
         'id="student-distribution"',
-        'id="student-peer-radar"',
         "Next best actions",
     ):
         assert marker in body
@@ -159,7 +173,10 @@ def test_student_overview_adds_all_personal_displays(fleet, tmp_path, monkeypatc
     assert "Your language mix" in body
     assert "Contribution breakdown" in body
     assert "Class distribution + your marker" in body
-    assert "Peer to peer comparison" in body
+    # Peer comparison lives in the Class Metrics Radar's Compare dropdown.
+    assert 'id="radar-compare-btn"' in body
+    assert '<div class="radar-compare-section">Classmates</div>' in body
+    assert "STUDENT_SCOPE ? 3 : 4" in body  # You + 3 classmates max
     # The class-wide Statistics panel is staff-only (students only see their
     # own class, so a class-health donut + peer call-out list is noise).
     assert 'id="statistics-pie"' not in body
@@ -198,15 +215,22 @@ def test_student_peer_radar_compares_you_to_the_class(fleet):
 
     view = _fleet()
     own = views.find_own_student_row(view["students"], "alice@college.edu")
-    radar = views.student_overview_insights(view, own)["peer_radar"]
+    radar = views.overview_payload(
+        view,
+        student_class_label="Your Class · Division 1 · Batch 1",
+        own_student_row=own,
+    )["radar_data"]
 
-    assert [s["label"] for s in radar["series"]] == ["Class average", "You"]
-    assert [m["name"] for m in radar["metrics"]] == list(views.RADAR_METRIC_NAMES)
-    assert radar["students"] == 2  # Alice + Bob only, never the whole fleet
-    you = radar["series"][1]["values"]
-    assert you[0] == 3.0  # owned + contributed repos
-    assert you[3] == 68.0  # own mean repo quality
-    assert "Bob" not in str(radar) and "bob-dev" not in str(radar)
+    series = {s["key"]: s for s in radar["series"]}
+    assert series["you"]["label"] == "You"
+    assert radar["active"] == ["current", "you"]
+    # Classmates are the only option in the student Compare dropdown.
+    assert [p["name"] for p in radar["compare_students"]] == ["Bob Other"]
+    peer = series[radar["compare_students"][0]["key"]]
+    assert peer["kind"] == "cohort"
+    assert len(peer["values"]) == 5
+    # Metrics only: no teammate handle leaks into the radar payload.
+    assert "bob-dev" not in str(radar)
 
 
 def test_student_actions_carry_repo_drilldown(fleet):

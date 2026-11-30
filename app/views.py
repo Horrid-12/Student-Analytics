@@ -1183,7 +1183,7 @@ def _insight_action_stats(repos: list[dict]) -> dict:
 
 
 def student_overview_insights(view, own_row) -> dict:
-    """Build the seven student-only Overview displays from a class-scoped view.
+    """Build the six student-only Overview displays from a class-scoped view.
 
     Every number comes from the student's own roster row / repositories, with
     class benchmarks measured from the same class-scoped view. No other
@@ -1288,39 +1288,7 @@ def student_overview_insights(view, own_row) -> dict:
     if distribution["students"] == 0:
         distribution = {}
 
-    # 6 — Peer to peer comparison: the student's own five radar values against
-    # the same class average the Class Metrics Radar shows. Same formulas
-    # (`_radar_metric_values`) so the two polygons are directly comparable.
-    own_students = pd.DataFrame()
-    if username and not students.empty and "GitHub_Username" in students.columns:
-        own_students = students[
-            students["GitHub_Username"].astype(str).str.strip().str.lstrip("@").str.lower() == username.lower()
-        ]
-    peer_radar = {}
-    if not students.empty:
-        class_values = _radar_metric_values(students, repos)
-        own_values = _radar_metric_values(own_students, own_repos)
-
-        def _peer_max(axis_idx: int, floor: float) -> float:
-            peak = max(class_values[axis_idx], own_values[axis_idx], 0.0) * 1.5
-            return round(max(peak, floor), 1)
-
-        peer_radar = {
-            "metrics": [
-                {"name": RADAR_METRIC_NAMES[0], "max": _peer_max(0, 5), "unit": ""},
-                {"name": RADAR_METRIC_NAMES[1], "max": _peer_max(1, 10), "unit": ""},
-                {"name": RADAR_METRIC_NAMES[2], "max": 100, "unit": "%"},
-                {"name": RADAR_METRIC_NAMES[3], "max": 100, "unit": ""},
-                {"name": RADAR_METRIC_NAMES[4], "max": 100, "unit": "%"},
-            ],
-            "series": [
-                {"key": "class", "label": "Class average", "values": class_values},
-                {"key": "you", "label": "You", "values": own_values},
-            ],
-            "students": int(len(students)),
-        }
-
-    # 7 — Next best actions: repo-quality gaps first, then account gaps.
+    # 6 — Next best actions: repo-quality gaps first, then account gaps.
     # Each card keeps the concrete repos behind its count so the Overview can
     # expand it in place. Only the signed-in student's own repos go into this
     # payload — teammates' repo identities are never exposed here.
@@ -1398,7 +1366,6 @@ def student_overview_insights(view, own_row) -> dict:
         "languages": language_counts,
         "contribution": contribution,
         "distribution": distribution,
-        "peer_radar": peer_radar,
         "actions": actions,
     }
 
@@ -1837,9 +1804,44 @@ def overview_payload(view, query="", division="All", batch="All", semester="All"
         _radar_series.append({"key": "current", "kind": "current", "label": _current_label, "values": _radar_metric_values(radar_students, radar_score_repos)})
         _radar_active.append("current")
         _has_current = True
-    # A student gets exactly one radar series — their own class. The whole-
-    # roster baseline, every other cohort and the semester picker are faculty/
-    # admin-only, so no other class can be reached from the student Overview.
+    # A student gets their class baseline plus their own series and one series
+    # per classmate, so the same Compare dropdown UI can add peer polygons.
+    # Values use the exact class-radar formulas; only the five aggregate
+    # metrics are shared — no repo names or handles leave the class frame.
+    _compare_students: list[dict] = []
+    if student_class_label and radar_students is not None and not radar_students.empty:
+        _own_row = own_student_row or {}
+        _own_user = str(_own_row.get("GitHub_Username") or "").strip().lstrip("@").lower()
+        _own_name = str(_own_row.get("Student Name") or "").strip().lower()
+        _peer_has_score = (
+            radar_score_repos is not None
+            and not radar_score_repos.empty
+            and "Username" in radar_score_repos.columns
+        )
+        for _pos, (_idx, _row) in enumerate(radar_students.iterrows()):
+            _user = str(_row.get("GitHub_Username") or "").strip().lstrip("@")
+            _name = str(_row.get("Student Name") or _user or "Student").strip()
+            _sid = str(_row.get(STUDENT_ID_COL) or "").strip()
+            _is_own = (_user.lower() == _own_user) if _own_user else (_name.lower() == _own_name and bool(_own_name))
+            _one = radar_students.iloc[[_pos]]
+            _one_score = pd.DataFrame()
+            if _peer_has_score and _user:
+                _one_score = radar_score_repos[
+                    radar_score_repos["Username"].astype(str).str.strip().str.lstrip("@").str.lower() == _user.lower()
+                ].copy()
+            _values = _radar_metric_values(_one, _one_score)
+            if _is_own:
+                _radar_series.append({"key": "you", "kind": "you", "label": "You", "values": _values})
+                _radar_active.append("you")
+            else:
+                _key = f"peer|{_sid or _pos}"
+                _radar_series.append({
+                    "key": _key, "kind": "cohort", "group": "Classmates",
+                    "name": _name, "label": _name, "values": _values,
+                })
+                _compare_students.append({"key": _key, "name": _name})
+        _compare_students.sort(key=lambda s: s["name"].lower())
+
     _sem_cohorts: list[dict] = []
     if not student_class_label:
         # 2. "All students": the whole-roster baseline. Always pre-applied so the
@@ -1923,6 +1925,7 @@ def overview_payload(view, query="", division="All", batch="All", semester="All"
         "active": _radar_active,
         "compare_divisions": _compare_divisions,
         "compare_semesters": _sem_cohorts,
+        "compare_students": _compare_students,
         "has_current": _has_current,
         "current_label": _current_label,
     }

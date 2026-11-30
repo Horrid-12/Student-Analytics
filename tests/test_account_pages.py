@@ -120,11 +120,11 @@ class TestStudentPages:
         # Trend defaults to the monthly buckets on every Overview view.
         assert 'data-trend="monthly" aria-pressed="true"' in html
         assert "var period = 'monthly';" in html
-        # Class-wide Statistics panel is staff-only; students get the peer
-        # radar under the Class Metrics Radar instead.
+        # Class-wide Statistics panel is staff-only; students compare peers in
+        # the Class Metrics Radar's Compare dropdown instead.
         assert 'id="statistics-pie"' not in html
-        assert 'id="student-peer-radar"' in html
-        assert "Peer to peer comparison" in html
+        assert 'id="radar-compare-btn"' in html
+        assert ">Classmates</div>" in html
         assert "Analysis Results" not in html
         assert "Number of Students" in html
         assert "Active Repositories" in html
@@ -140,7 +140,10 @@ class TestStudentPages:
         assert 'name="semester"' not in html
         assert 'id="cf-btn"' not in html
         assert 'id="cf-panel"' not in html
-        assert 'id="radar-compare-btn"' not in html
+        # The Compare control now exists for peer comparison, but never offers
+        # the whole-roster baseline.
+        assert 'id="radar-compare-btn"' in html
+        assert 'data-compare-key="overall"' not in html
         # Labels live in pills below the numbers; no badges above them.
         assert 'metric-pill' in html
         assert '<span class="badge-blue">Students</span>' not in html
@@ -524,10 +527,10 @@ class TestFacultyOverviewPersonalization:
         # The division breakdown stays for staff (only students lose it).
         assert "Repository Activity Flow by Division" in body
         assert 'id="activity-sankey"' in body
-        # Class-wide Statistics + student peer radar stay role-specific.
+        # Class-wide Statistics stays for staff; the student-only compare
+        # rows (data-compare-key="peer|") never render for them.
         assert 'id="statistics-pie"' in body
-        assert 'id="student-peer-radar"' not in body
-        assert "Peer to peer comparison" not in body
+        assert 'data-compare-key="peer|' not in body
 
     def test_admin_sees_whole_fleet(self, class_fleet):
         client, _ = make_client("admin")
