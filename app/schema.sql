@@ -316,3 +316,27 @@ CREATE INDEX IF NOT EXISTS idx_autocad_submissions_created
 --     cookie and the account is created once, in phase 4. Drop the old table
 --     so no sign-up data is kept server-side.
 DROP TABLE IF EXISTS signup_progress;
+
+-- 22. Weekly top-student announcement state (Sunday cron -> bell, every role).
+--     weekly_commits stores per-user commit counts for the rolling 7-day
+--     window; weekly_runs records idempotent publish status so a completed week
+--     is never re-announced. Postgres mirror of the SQLite tables in support.py.
+CREATE TABLE IF NOT EXISTS weekly_commits (
+    week_id       TEXT NOT NULL,
+    email         TEXT NOT NULL,
+    username      TEXT NOT NULL DEFAULT '',
+    commits       INTEGER NOT NULL DEFAULT 0,
+    repos_checked INTEGER NOT NULL DEFAULT 0,
+    status        TEXT NOT NULL DEFAULT 'ok',
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (week_id, email)
+);
+
+CREATE TABLE IF NOT EXISTS weekly_runs (
+    week_id      TEXT PRIMARY KEY,
+    label        TEXT NOT NULL DEFAULT '',
+    status       TEXT NOT NULL DEFAULT 'partial',
+    top_json     TEXT NOT NULL DEFAULT '{}',
+    published_at TIMESTAMPTZ,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

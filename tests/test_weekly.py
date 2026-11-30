@@ -211,6 +211,20 @@ def _fleet():
     ]
 
 
+class TestWeeklySchema:
+    def test_postgres_schema_defines_weekly_tables(self):
+        from pathlib import Path
+
+        schema = (Path(__file__).resolve().parent.parent / "app" / "schema.sql").read_text()
+        assert "CREATE TABLE IF NOT EXISTS weekly_commits" in schema
+        assert "CREATE TABLE IF NOT EXISTS weekly_runs" in schema
+        # Columns used by app/db.py weekly helpers.
+        for col in ("week_id", "email", "username", "commits", "repos_checked", "status", "updated_at"):
+            assert col in schema
+        for col in ("label", "top_json", "published_at", "created_at"):
+            assert col in schema
+
+
 class TestRunWeekly:
     def _patch(self, monkeypatch, counts):
         from app import accounts, weekly
