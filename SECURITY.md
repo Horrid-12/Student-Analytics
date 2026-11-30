@@ -29,7 +29,7 @@ This application is a **FastAPI + Jinja2 + ECharts** dashboard deployed on **Ver
 - **Email/password** (fallback) — PBKDF2-SHA256 with 120,000 iterations and per-password random salt.
 - **GitHub & LinkedIn OAuth** — account linking only (not login); CSRF-protected via HMAC-signed state nonces.
 - **Sessions** — HMAC-SHA256 signed cookie tokens with 7-day TTL, `httponly`, `secure`, and `samesite=lax` flags.
-- **Roles** — `admin`, `faculty`, `student`. Admin/faculty are bootstrapped via `python -m app.seed_users`; public signup is student-only.
+- **Roles** — `admin`, `faculty`, `student`. Admin/faculty are bootstrapped via `python -m app.seed_users` (and one-time faculty invites via `/admin/faculty-invites` + `/faculty-setup`); public signup is student-only.
 
 ### Secrets management
 
@@ -51,7 +51,7 @@ All secrets are loaded from environment variables or `.env.local` (gitignored). 
 - All SQL queries use parameterized placeholders (psycopg3 `%s` for Postgres, SQLite `?`).
 - User input IDs (ticket IDs, limits) are cast to `int()` before use; limits are clamped to `max(1, min(limit, 1000))`.
 - HTML output is escaped via the `escape()` helper (`app/ui_helpers.py`).
-- File uploads (support-ticket attachments, profile images) are validated for size (20 MB limit) and type by magic bytes, not just the file extension.
+- File uploads (support-ticket attachments and certificate proofs) are validated for size (20 MB limit) and type by magic bytes, not just the file extension; AutoCAD `.dwg` uploads have a 4 MB limit and are validated by DWG release signature.
 - GitHub API responses are cached with SHA-256 keyed on URL + token; the token is never stored in plaintext.
 - Database connection URLs are redacted before logging (only hostname is shown).
 

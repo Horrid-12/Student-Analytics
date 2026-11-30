@@ -27,7 +27,7 @@ Browser request
 
 - **Student onboarding:** sign-up creates a student account; students submit academic identity details; staff review the onboarding ledger. Pending/rejected students are deliberately kept on Onboarding, Support, and Settings until approved.
 - **Analytics:** approved accounts are synchronized from GitHub into account snapshots. Scheduled Vercel and GitHub Actions jobs refresh account and HackerRank data; page payloads are assembled in `app/views.py` and cached through `app/view_cache.py`.
-- **Certificates:** students submit credential details and small file proofs from their profile; administrators approve or reject those records in `/verification`. This is a separate workflow from CAD submissions.
+- **Certificates:** students submit credential details and file proofs from their profile; administrators approve or reject those records in `/verification` (faculty have read-only access scoped to their taught classes). This is a separate workflow from CAD submissions.
 - **Support:** students and staff exchange support tickets, replies, and image attachments; notifications and the sidebar bell use the support notification storage.
 - **Faculty scope:** AutoCAD uses the same faculty teaching map as the Repositories page when one is configured. The role model remains broader than per-course access, and the **All students** scope is intentionally available to faculty just as it is on Repositories. Tighter access should wait for a clear course/assignment ownership model.
 - **Hosting:** `vercel.json` routes the FastAPI app through a Vercel Python Function. `DATABASE_URL` selects Neon in production; SQLite is the local fallback. Do not rely on a local uploaded file being durable on Vercel.
@@ -68,7 +68,7 @@ Postgres `BYTEA` and the local SQLite BLOB make the first pass self-contained an
 ## Safe extension points
 
 1. Add assignment records and associate each submission with an assignment ID; preserve the student identity fields and keep authorization checks in the route and persistence query.
-2. Add a faculty-to-course/class mapping before restricting or delegating grading. Until that relationship exists, faculty can see all submissions.
+2. Add a stricter course/assignment ownership model before removing the **All students** scope or delegating assignment-level grading. Until then, faculty start in **My Classes** when teaching assignments exist and can switch to all submissions.
 3. Keep submission versions immutable. Store grades and remarks against the reviewed submission (or in a separate review history) so later resubmissions do not erase prior feedback.
 4. Keep browser CAD review read-only and serve drawings only through the existing authenticated file endpoint. The self-hosted MLightCAD/LibreDWG viewer is now the preview path; do not make student DWGs public or expose storage credentials.
 5. If files grow beyond the MVP limit, upload directly to private object storage and keep only file metadata plus a storage key in Postgres/SQLite. Validate the completed upload server-side before making it visible to faculty.

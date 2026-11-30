@@ -51,14 +51,14 @@
 
 ### Self-updating GitHub data
 
-- Nightly Vercel cron against `/sync/accounts`, a Sunday `/sync/weekly` announcement run, and a GitHub Actions **Heavy Sync** daily at 00:00 UTC (deep commits/PRs/team repos, one student at a time, resumable and rate-limit aware).
+- Nightly Vercel cron against `/sync/accounts`, a Sunday `/sync/weekly` announcement run (plus `.github/workflows/weekly-announcements.yml`), and a manually triggered GitHub Actions **Heavy Sync** (`workflow_dispatch`, deep commits/PRs/team repos, one student at a time, resumable and rate-limit aware).
 - Students also self-sync on login, and admins can force a fleet refresh from `/debug/force_sync_all`.
 - Rate-limit aware: GitHub token rotation (`GITHUB_TOKEN` + extra `GITHUB_TOKEN_*` vars), waits for the published reset epoch, and surfaces friendly errors instead of tracebacks.
 
 ### Dashboards and submissions, one sidebar
 
-- Navigation includes **Overview**, **Onboarding**, **Students**, **Repositories**, **AutoCAD**, **Leaderboards**, **Support**, **Settings**, and **My Profile** — plus the same profile panel behind the sidebar avatar at `/me`. Faculty and admins also have the certificate **Verification** page (admins review all applications, faculty review their assigned cohorts).
-- AutoCAD currently accepts student `.dwg` uploads up to 4 MB and gives faculty/admin a recent-submissions download inbox. Browser previews, assignment grouping, grades, and remarks are planned follow-up work; see [`documentation/AutoCAD Submissions.md`](./documentation/AutoCAD%20Submissions.md).
+- Navigation includes **Overview**, **Onboarding**, **Students**, **Repositories**, **AutoCAD**, **Leaderboards**, **Support**, **Settings**, and **My Profile** — plus the same profile panel behind the sidebar avatar at `/me`. Admins and faculty also have the certificate **Verification** page (admins review/approve/reject all applications; faculty view their assigned cohorts).
+- AutoCAD accepts student `.dwg` uploads up to 4 MB and gives faculty/admin a class-filtered inbox with a self-hosted read-only browser preview (`static/cad-viewer/`), attachment downloads, and one editable faculty remark per submission. Assignment grouping, grades, and reply threads remain planned follow-up work; see [`documentation/AutoCAD Submissions.md`](./documentation/AutoCAD%20Submissions.md).
 - Pages render from the synced account fleet — no upload required — and the Students and Repositories tables export CSV or XLSX.
 - Admins get a print-ready A3 platform poster at `/admin/poster` (`?clean=1` hides the screen controls) for orientation boards, screenshots and PDF export; Settings → Admin Tools links to it.
 - Repos and followers are also reported per year of account age (`Repos_Per_Account_Year`, `Followers_Per_Account_Year`) so newer accounts are not punished.
@@ -95,8 +95,8 @@
 Server-rendered, deliberately thin: FastAPI routes in `app/main.py` handle HTTP, page payload builders live in `app/views.py`, and everything that talks to the internet or does math stays in `app/services.py` + `app/sync.py`. Jinja2 templates render HTML; ECharts option objects are composed server-side and drawn client-side (Overview only); live updates arrive over Server-Sent Events.
 
 ```
-sign-up / OAuth → onboarding approval → sync (cron + Actions + on login)
-      → account snapshots (Postgres or SQLite) → views.py payloads → 9 pages
+sign-up (4-phase wizard) / Google OAuth → registrar approval → sync (cron + Actions + on login)
+      → account snapshots (Postgres or SQLite) → views.py payloads → 10 role-gated pages
 ```
 
 - Feature inventory: [`documentation/Features List.md`](./documentation/Features%20List.md)
@@ -113,10 +113,10 @@ app/            FastAPI application
   auth.py         sessions, roles, domain gate
   db.py           Postgres query layer (SQLite fallback)
   templates/      Jinja2 pages + partials
-static/         CSS, JS, logo (Favicon.png)
+static/         CSS, JS, logo (Favicon.png), cad-viewer bundle
 tests/          pytest suite (two-mode parity harness)
-scripts/        perf_loop.py (page-timing harness), run_heavy_sync.py, verify_readme.py
-documentation/  Bug Tracker, Features List, Taskflow, ANALYSIS, AutoCAD Submissions
+scripts/        perf_loop.py (page-timing harness), poster QR/PNG/PDF scripts
+documentation/  Bug Tracker, Features List, Taskflow, ANALYSIS, AutoCAD Submissions, Internships & Sponsorship
 vercel.json     ASGI entry + cron schedule
 ```
 
@@ -207,7 +207,7 @@ Everything goes in **`.env.local`** (gitignored, auto-loaded at startup by `app/
 | Variable | Required | What it controls |
 |---|---|---|
 | `GITHUB_TOKEN` | Recommended | 5,000 GitHub requests/hour instead of 60; without it the nightly sync rate-limits on any real fleet. Extra `GITHUB_TOKEN_*` vars are picked up as rotation tokens. |
-| `AUTH_SECRET` | Recommended | HMAC key for session cookies; absent → server warns and derives a per-process secret, so logins drop on every restart. |
+| `AUTH_SECRET` | Recommended | HMAC key for session cookies; absent → server warns and falls back to a derived/per-process secret (set explicitly in production). |
 | `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` | Optional | Shows **Continue with Google**; both absent → button hidden, email/password still works. |
 | `GITHUB_OAUTH_CLIENT_ID` + `GITHUB_OAUTH_CLIENT_SECRET` | Optional | GitHub sign-in used to link a profile to an existing session. |
 | `LINKEDIN_CLIENT_ID` + `LINKEDIN_CLIENT_SECRET` | Optional | LinkedIn profile linking. |
@@ -220,7 +220,7 @@ Everything goes in **`.env.local`** (gitignored, auto-loaded at startup by `app/
 | `ADMIN_EMAILS`, `FACULTY_EMAILS`, `ADMIN_PASSWORD_HASH`, `ADMIN_NAME` | Optional | Staff roles for password logins without a pre-seeded database row. |
 | `FACULTY_INVITE_EMAIL` + `FACULTY_INVITE_PASSWORD_HASH` (or `FACULTY_INVITE_PASSWORD`) | Optional | One-time pre-saved faculty login — first sign-in forces `/faculty-setup` (welcome popup → new email + password), then the invite stops working. DB invites via `python -m app.seed_users EMAIL PASS faculty --invite`. |
 | `SYNC_TTL_SECONDS` | Optional (default `3600`) | Snapshot freshness window — younger snapshots are skipped during a sweep. |
-| `APP_URL` | GitHub Actions secret | Base URL the Heavy Sync workflow calls; not read by the app itself. |
+| `APP_URL` | GitHub Actions secret | Base URL the GitHub Actions sync and announcement workflows call; not read by the app itself. |
 | `TEST_DATABASE_URL` | Test only | Enables `tests/test_db_layer.py`. |
 
 Minimal `.env.local` to get real data flowing:
@@ -255,14 +255,13 @@ Open **http://localhost:8001**.
 
 ### 5. Daily workflow
 
-1. Create an account with a college address (or sign in with Google).
-2. Submit the onboarding form (PRN, degree, division).
-3. A faculty/admin account approves it — bootstrap staff once with:
+1. Complete the 4-phase `/signup` wizard with a college address (or sign in with Google) — covering account details, PRN/branch/division/batch/semester, linked GitHub/LinkedIn/HackerRank profiles, and privacy/avatar choices.
+2. Track verification status on `/onboarding` while a faculty/admin account approves your submission — bootstrap staff once with:
    ```powershell
    .\.venv\Scripts\python.exe -m app.seed_users admin@your-college.edu "secret" admin
    ```
-4. Data arrives on its own: nightly cron, the daily Heavy Sync Action (00:00 UTC), and self-sync on login. Admins can force `/debug/force_sync_all`.
-5. Explore the sidebar pages; export any table to CSV/XLSX.
+3. Data arrives on its own: nightly Vercel cron, login self-sync, and manual Heavy Sync (`workflow_dispatch`). Admins can force `/debug/force_sync_all`.
+4. Explore the sidebar pages; export any table to CSV/XLSX.
 
 ### Optional: Postgres
 
@@ -340,8 +339,8 @@ The app runs on [Vercel](https://vercel.com) with the Python runtime — `vercel
 |---|---|
 | Production | Live at https://student-analytics-iota.vercel.app |
 | CI | CodeQL on push/PR to `main` plus a weekly run; Dependabot weekly for pip and GitHub Actions |
-| Scheduled jobs | Vercel crons (nightly accounts + weekly announcement), GitHub Actions Heavy Sync daily (00:00 UTC), HackerRank sync daily (00:00 IST), and weekly announcements Sunday (00:00 UTC) |
-| Test suite | **Green** — 747 passed / 10 skipped (default mode), 742 passed / 15 skipped (`MODULE_UNDER_TEST=app.services`), 2026-11-16. The Postgres layer (`tests/test_db_layer.py`) stays skipped without `TEST_DATABASE_URL`. |
+| Scheduled jobs | Vercel crons (nightly accounts + weekly announcement), GitHub Actions HackerRank sync daily (00:00 IST), weekly announcements Sunday (00:00 UTC), and manual Heavy Sync (`workflow_dispatch`) |
+| Test suite | **Green** — 798 passed / 11 skipped (default mode, 2026-11-30); parity port mode (`MODULE_UNDER_TEST=app.services`) skips 5 legacy-only tests (`test_batch` / `test_services`). The Postgres layer (`tests/test_db_layer.py`) stays skipped without `TEST_DATABASE_URL`. |
 
 ---
 
@@ -350,7 +349,7 @@ The app runs on [Vercel](https://vercel.com) with the Python runtime — `vercel
 1. Pick an open item from [`documentation/Bug Tracker.md`](./documentation/Bug%20Tracker.md), or an unbuilt row in [`documentation/Features List.md`](./documentation/Features%20List.md), and claim it.
 2. Work on a branch, not straight on `main`.
 3. After every change: keep [`documentation/Features List.md`](./documentation/Features%20List.md) in sync with what shipped, and log any fixed bug in [`documentation/Bug Tracker.md`](./documentation/Bug%20Tracker.md).
-4. Never commit student data files, tokens, or `.streamlit/secrets.toml` — rosters (`*.xlsx`) and env files are gitignored on purpose.
+4. Never commit student data files, tokens, or `.env*` files — rosters (`*.xlsx`) and env files are gitignored on purpose.
 5. Report security issues per [`SECURITY.md`](./SECURITY.md) — not through public issues.
 
 ---
