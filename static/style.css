@@ -1661,3 +1661,46 @@ div[data-testid="stPopover"] > button:hover {
     justify-content: flex-end;
     margin-top: 16px;
 }
+
+/* Shared export dropdown (used on /me and data pages; mobile bottom-sheet
+   overrides live in layout.css which loads after style.css). */
+.export-dropdown {
+    position: relative;
+}
+.export-dropdown summary {
+    list-style: none;
+    cursor: pointer;
+}
+.export-dropdown summary::-webkit-details-marker {
+    display: none;
+}
+.export-dropdown:not([open]) .export-menu {
+    display: none;
+}
+.export-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    min-width: 170px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 16px 36px var(--shadow);
+    z-index: 60;
+}
+.export-menu a {
+    padding: 8px 12px;
+    border-radius: 8px;
+    text-decoration: none;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+.export-menu a:hover {
+    background: var(--hover-bg);
+}

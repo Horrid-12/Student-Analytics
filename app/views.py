@@ -5,6 +5,9 @@ results) that reproduce the legacy app.py render_* computations with the same
 columns, ordering, labels and formatting. No Streamlit, no network.
 """
 
+import io
+import json
+import math
 import re
 from datetime import date, datetime, timedelta, timezone
 
@@ -3340,6 +3343,626 @@ def student_export_df(students_payload: dict, with_avatar: bool = False) -> pd.D
         }
     )
     return df
+
+
+def _clean_export_value(value):
+    """Normalize pandas/numpy/datetime scalars for JSON, CSV, and XLSX exports."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, dict):
+        return {str(k): _clean_export_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_clean_export_value(v) for v in value]
+    if hasattr(value, "item") and not isinstance(value, (str, bytes)):
+        try:
+            return _clean_export_value(value.item())
+        except Exception:
+            pass
+    if isinstance(value, (datetime, date)):
+        try:
+            if pd.isna(value):
+                return None
+        except Exception:
+            pass
+        return value.isoformat()
+    try:
+        if pd.isna(value):
+            return None
+    except Exception:
+        pass
+    if isinstance(value, int):
+        return int(value)
+    if isinstance(value, float):
+        return None if (math.isnan(value) or math.isinf(value)) else float(value)
+    return str(value)
+
+
+def _export_str(value, default: str = "") -> str:
+    cleaned = _clean_export_value(value)
+    if cleaned is None:
+        return default
+    return str(cleaned).strip()
+
+
+def _export_int(value, default: int = 0) -> int:
+    cleaned = _clean_export_value(value)
+    if cleaned is None or cleaned == "":
+        return default
+    try:
+        return int(float(cleaned))
+    except (TypeError, ValueError):
+        return default
+
+
+def _filter_user_repo_records(
+    df: pd.DataFrame | None,
+    username: str,
+    columns: list[str],
+    sort_col: str = "",
+) -> list[dict]:
+    """Extract only records belonging to ``username`` (case-insensitive)."""
+    handle = (username or "").strip().lower()
+    if not handle or df is None or getattr(df, "empty", True) or "Username" not in df.columns:
+        return []
+    try:
+        mask = df["Username"].fillna("").astype(str).str.strip().str.lower() == handle
+        sub = df[mask].copy()
+    except Exception:
+        return []
+    if sub.empty:
+        return []
+    if sort_col and sort_col in sub.columns:
+        try:
+            sub = sub.sort_values(sort_col, ascending=False, kind="mergesort")
+        except Exception:
+            pass
+    records: list[dict] = []
+    for _, row in sub.iterrows():
+        rec = {}
+        for col in columns:
+            if col == "Username":
+                continue
+            if col in sub.columns:
+                rec[col] = _clean_export_value(row.get(col))
+        records.append(rec)
+    return records
+
+
+def student_personal_export_data(
+    profile: dict,
+    user_row: dict | None = None,
+    own_row: dict | None = None,
+    repos_df: pd.DataFrame | None = None,
+    team_repos_df: pd.DataFrame | None = None,
+    snapshot: dict | None = None,
+    privacy_prefs: dict | None = None,
+    hr_snapshot: dict | None = None,
+    certificates: list[dict] | None = None,
+    autocad_submissions: list[dict] | None = None,
+    support_tickets: list[dict] | None = None,
+    exported_at: str | None = None,
+) -> dict:
+    """Build a student's complete, self-scoped personal data export dict.
+
+    Only non-sensitive student fields are included (never password hashes,
+    OAuth subject IDs, or binary attachments), and peer-privacy masking is
+    never applied because the student is exporting their own data.
+    """
+    prof = profile or {}
+    user = user_row or {}
+    row = own_row or {}
+    snap = snapshot or {}
+    prefs = privacy_prefs or {}
+
+    gh_username = _export_str(
+        prof.get("username") or row.get("GitHub_Username") or user.get("github_username") or user.get("linked_github_username")
+    )
+    li_username = _export_str(
+        prof.get("linkedin_username") or row.get("LinkedIn_Username") or user.get("linkedin_username")
+    )
+    hr_username = _export_str(
+        prof.get("hackerrank_username") or row.get("HackerRank_Username") or user.get("hackerrank_username")
+    )
+    student_id = _export_str(prof.get("student_id") or row.get(STUDENT_ID_COL) or user.get("prn"))
+    email = _export_str(user.get("email") or prof.get("email") or row.get(ROSTER_EMAIL_COL) or row.get("Roster_Email")).lower()
+    name = _export_str(prof.get("name") or row.get("Student Name") or user.get("name"))
+
+    owned_repos = _filter_user_repo_records(repos_df, gh_username, REPO_DISPLAY_COLS, sort_col="Updated")
+    if not owned_repos and isinstance(prof.get("repos"), pd.DataFrame) and not prof["repos"].empty:
+        # Fallback for callers passing only a profile dict without a backing view.
+        fallback_df = prof["repos"]
+        if "Quality_Band" in fallback_df.columns:
+            fallback_df = fallback_df[fallback_df["Quality_Band"].fillna("").astype(str) != "Contributed"]
+        owned_repos = _filter_user_repo_records(fallback_df, gh_username, REPO_DISPLAY_COLS, sort_col="Updated")
+
+    team_repos = _filter_user_repo_records(team_repos_df, gh_username, TEAM_REPOS_COLS, sort_col="Last_Active_At")
+
+    hr_data = None
+    if hr_snapshot or hr_username:
+        hr_snap = hr_snapshot if isinstance(hr_snapshot, dict) else {}
+        hr_data = {
+            "username": _export_str(hr_snap.get("username") or hr_username),
+            "display_name": _export_str(hr_snap.get("display_name")),
+            "practice_score": _export_int(hr_snap.get("practice_score")) if "practice_score" in hr_snap else None,
+            "total_solved": _export_int(hr_snap.get("total_solved")) if "total_solved" in hr_snap else None,
+            "badges": _export_int(hr_snap.get("badges")) if "badges" in hr_snap else None,
+            "synced_at": _export_str(hr_snap.get("synced_at")),
+            "profile_url": _export_str(prof.get("hackerrank_url")) or (hackerrank_profile_url(hr_username) if hr_username else ""),
+        }
+
+    cert_records = [
+        {
+            "id": _clean_export_value(c.get("id")),
+            "title": _export_str(c.get("title")),
+            "issuer": _export_str(c.get("issuer")),
+            "issue_date": _export_str(c.get("issue_date")),
+            "skills": _export_str(c.get("skills")),
+            "status": _export_str(c.get("status")),
+            "admin_notes": _export_str(c.get("admin_notes")),
+            "verified_by": _export_str(c.get("verified_by")),
+            "verified_at": _export_str(c.get("verified_at")),
+            "attachment_name": _export_str(c.get("attachment_name")),
+            "created_at": _export_str(c.get("created_at")),
+            "updated_at": _export_str(c.get("updated_at")),
+        }
+        for c in (certificates or [])
+        if isinstance(c, dict)
+    ]
+
+    autocad_records = [
+        {
+            "id": _clean_export_value(s.get("id")),
+            "filename": _export_str(s.get("filename")),
+            "file_size": _export_int(s.get("file_size")),
+            "created_at": _export_str(s.get("created_at")),
+            "remark": _export_str(s.get("remark")),
+            "remark_updated_at": _export_str(s.get("remark_updated_at")),
+            "remark_updated_by": _export_str(s.get("remark_updated_by")),
+        }
+        for s in (autocad_submissions or [])
+        if isinstance(s, dict)
+    ]
+
+    ticket_records = [
+        {
+            "id": _clean_export_value(t.get("id")),
+            "subject": _export_str(t.get("subject")),
+            "category": _export_str(t.get("category")),
+            "status": _export_str(t.get("status")),
+            "message": _export_str(t.get("message")),
+            "admin_reply": _export_str(t.get("admin_reply")),
+            "followup_question": _export_str(t.get("followup_question")),
+            "student_reply": _export_str(t.get("student_reply")),
+            "attachment_name": _export_str(t.get("attachment_name")),
+            "student_attachment_name": _export_str(t.get("student_attachment_name")),
+            "reply_attachment_name": _export_str(t.get("reply_attachment_name")),
+            "created_at": _export_str(t.get("created_at")),
+            "updated_at": _export_str(t.get("updated_at")),
+        }
+        for t in (support_tickets or [])
+        if isinstance(t, dict)
+    ]
+
+    act_win = prof.get("activity_windows") or {}
+    return {
+        "exported_at": exported_at or datetime.now(IST).isoformat(timespec="seconds"),
+        "profile": {
+            "student_id": student_id,
+            "name": name,
+            "email": email,
+            "role": "student",
+            "degree_branch": _export_str(user.get("degree_branch") or row.get("degree_branch")),
+            "specialisation": _export_str(user.get("specialisation") or row.get("specialisation")),
+            "division": _export_str(prof.get("division") or user.get("division")),
+            "main_batch": _export_str(user.get("main_batch") or row.get("main_batch")),
+            "batch": _export_str(prof.get("batch") or user.get("practical_batch")),
+            "semester": _export_str(prof.get("semester") or user.get("semester")),
+            "academic_year": _export_str(row.get("Academic_Year")),
+            "onboarding_status": _export_str(user.get("onboarding_status")),
+            "onboarding_submitted_at": _export_str(user.get("onboarding_submitted_at")),
+            "account_created_at": _export_str(user.get("created_at")),
+            "auth_source": _export_str(user.get("auth_source")),
+            "avatar_url": _export_str(prof.get("avatar")),
+            "profile_picture_source": _export_str(user.get("profile_source")) or "github",
+            "github_username": gh_username,
+            "github_url": _export_str(prof.get("profile_url")) or (github_profile_url(gh_username) if gh_username else ""),
+            "github_verified_at": _export_str(user.get("github_verified_at")),
+            "linkedin_username": li_username,
+            "linkedin_url": _export_str(prof.get("linkedin_url")) or (linkedin_profile_url(li_username) if li_username else ""),
+            "linkedin_display_name": _export_str(user.get("linked_linkedin_name")),
+            "hackerrank_username": hr_username,
+            "hackerrank_url": _export_str(prof.get("hackerrank_url")) or (hackerrank_profile_url(hr_username) if hr_username else ""),
+        },
+        "privacy_preferences": {
+            "hide_prn": bool(_export_int(prefs.get("hide_prn"))),
+            "hide_github": bool(_export_int(prefs.get("hide_github"))),
+            "hide_linkedin": bool(_export_int(prefs.get("hide_linkedin"))),
+            "hide_hackerrank": bool(_export_int(prefs.get("hide_hackerrank"))),
+        },
+        "github_summary": {
+            "snapshot_status": _export_str(snap.get("status")),
+            "snapshot_synced_at": _export_str(snap.get("synced_at")),
+            "total_repositories": _export_int(prof.get("repositories")),
+            "public_repos": _export_int(row.get("Public_Repos")),
+            "active_repositories": _export_int(prof.get("active_repos")),
+            "primary_language": _export_str(prof.get("primary_language") or "Unknown"),
+            "followers": _export_int(prof.get("followers")),
+            "following": _export_int(prof.get("following")),
+            "owned_commits": _export_int(row.get("Owned_Commits")),
+            "owned_commits_30d": _export_int(row.get("Owned_Commits_30d")),
+            "owned_commits_90d": _export_int(row.get("Owned_Commits_90d")),
+            "team_commits": _export_int(prof.get("team_commits") or row.get("Team_Commits")),
+            "team_commits_30d": _export_int(row.get("Team_Commits_30d")),
+            "team_commits_90d": _export_int(row.get("Team_Commits_90d")),
+            "contributions_30d": _export_int(prof.get("contributions_30d")),
+            "activity_windows": {
+                "30d": _export_int(act_win.get("30d")),
+                "90d": _export_int(act_win.get("90d")),
+                "all": _export_int(act_win.get("all")),
+            },
+            "activity_streak": _export_int(prof.get("activity_streak")),
+            "pull_requests": _export_int(row.get("Pull_Requests")),
+            "open_prs": _export_int(row.get("Open_PRs")),
+            "closed_prs": _export_int(row.get("Closed_PRs")),
+            "external_prs": _export_int(row.get("External_PRs")),
+            "issues_opened": _export_int(row.get("Issues_Opened")),
+            "open_issues": _export_int(row.get("Open_Issues")),
+            "contributed_repos_count": _export_int(row.get("Contributed_Repos_Count")),
+            "contributed_repos": _export_str(prof.get("contributed_repos")),
+            "account_age_years": _clean_export_value(row.get("Account_Age_Years")),
+            "top_languages": [
+                {
+                    "language": str(item.get("language") or ""),
+                    "count": _export_int(item.get("count")),
+                    "pct": _export_int(item.get("pct")),
+                }
+                for item in (prof.get("top_languages") or [])
+                if isinstance(item, dict)
+            ],
+        },
+        "repositories": owned_repos,
+        "team_repositories": team_repos,
+        "hackerrank": hr_data,
+        "certificates": cert_records,
+        "autocad_submissions": autocad_records,
+        "support_tickets": ticket_records,
+    }
+
+
+def _profile_summary_rows(export_data: dict) -> list[tuple[str, str, str, str]]:
+    """Shared (section, label, value, url) rows for Profile/Privacy/GitHub/HR."""
+    prof = export_data.get("profile") or {}
+    priv = export_data.get("privacy_preferences") or {}
+    gh = export_data.get("github_summary") or {}
+    act = gh.get("activity_windows") or {}
+    hr = export_data.get("hackerrank")
+
+    def _yn(val) -> str:
+        return "Yes" if val else "No"
+
+    rows: list[tuple[str, str, str, str]] = [
+        ("Export", "Exported At", str(export_data.get("exported_at") or ""), ""),
+        ("Profile", "Student ID (PRN)", str(prof.get("student_id") or ""), ""),
+        ("Profile", "Student Name", str(prof.get("name") or ""), ""),
+        ("Profile", "Email", str(prof.get("email") or ""), ""),
+        ("Profile", "Degree / Branch", str(prof.get("degree_branch") or ""), ""),
+        ("Profile", "Specialisation", str(prof.get("specialisation") or ""), ""),
+        ("Profile", "Division", str(prof.get("division") or ""), ""),
+        ("Profile", "Main Batch", str(prof.get("main_batch") or ""), ""),
+        ("Profile", "Practical Batch", str(prof.get("batch") or ""), ""),
+        ("Profile", "Semester", str(prof.get("semester") or ""), ""),
+        ("Profile", "Academic Year", str(prof.get("academic_year") or ""), ""),
+        ("Profile", "Onboarding Status", str(prof.get("onboarding_status") or ""), ""),
+        ("Profile", "Onboarding Submitted At", str(prof.get("onboarding_submitted_at") or ""), ""),
+        ("Profile", "Account Created At", str(prof.get("account_created_at") or ""), ""),
+        ("Profile", "Auth Source", str(prof.get("auth_source") or ""), ""),
+        ("Profile", "Profile Picture Source", str(prof.get("profile_picture_source") or ""), str(prof.get("avatar_url") or "")),
+        ("Profile", "GitHub Username", str(prof.get("github_username") or ""), str(prof.get("github_url") or "")),
+        ("Profile", "GitHub Verified At", str(prof.get("github_verified_at") or ""), ""),
+        ("Profile", "LinkedIn Username", str(prof.get("linkedin_username") or ""), str(prof.get("linkedin_url") or "")),
+        ("Profile", "LinkedIn Display Name", str(prof.get("linkedin_display_name") or ""), ""),
+        ("Profile", "HackerRank Username", str(prof.get("hackerrank_username") or ""), str(prof.get("hackerrank_url") or "")),
+        ("Privacy Preferences", "Hide PRN", _yn(priv.get("hide_prn")), ""),
+        ("Privacy Preferences", "Hide GitHub Profile", _yn(priv.get("hide_github")), ""),
+        ("Privacy Preferences", "Hide LinkedIn Profile", _yn(priv.get("hide_linkedin")), ""),
+        ("Privacy Preferences", "Hide HackerRank Profile", _yn(priv.get("hide_hackerrank")), ""),
+        ("GitHub Summary", "Snapshot Status", str(gh.get("snapshot_status") or ""), ""),
+        ("GitHub Summary", "Snapshot Synced At", str(gh.get("snapshot_synced_at") or ""), ""),
+        ("GitHub Summary", "Total Repositories", str(gh.get("total_repositories", 0)), ""),
+        ("GitHub Summary", "Public Repositories", str(gh.get("public_repos", 0)), ""),
+        ("GitHub Summary", "Active Repositories", str(gh.get("active_repositories", 0)), ""),
+        ("GitHub Summary", "Primary Language", str(gh.get("primary_language") or "Unknown"), ""),
+        ("GitHub Summary", "Followers", str(gh.get("followers", 0)), ""),
+        ("GitHub Summary", "Following", str(gh.get("following", 0)), ""),
+        ("GitHub Summary", "Owned Commits", str(gh.get("owned_commits", 0)), ""),
+        ("GitHub Summary", "Owned Commits (30d)", str(gh.get("owned_commits_30d", 0)), ""),
+        ("GitHub Summary", "Owned Commits (90d)", str(gh.get("owned_commits_90d", 0)), ""),
+        ("GitHub Summary", "Team Commits", str(gh.get("team_commits", 0)), ""),
+        ("GitHub Summary", "Team Commits (30d)", str(gh.get("team_commits_30d", 0)), ""),
+        ("GitHub Summary", "Team Commits (90d)", str(gh.get("team_commits_90d", 0)), ""),
+        ("GitHub Summary", "Contributions (30d)", str(act.get("30d", gh.get("contributions_30d", 0))), ""),
+        ("GitHub Summary", "Contributions (90d)", str(act.get("90d", 0)), ""),
+        ("GitHub Summary", "Contributions (All)", str(act.get("all", 0)), ""),
+        ("GitHub Summary", "Activity Streak (Days)", str(gh.get("activity_streak", 0)), ""),
+        ("GitHub Summary", "Pull Requests", str(gh.get("pull_requests", 0)), ""),
+        ("GitHub Summary", "Open PRs", str(gh.get("open_prs", 0)), ""),
+        ("GitHub Summary", "Closed PRs", str(gh.get("closed_prs", 0)), ""),
+        ("GitHub Summary", "External PRs", str(gh.get("external_prs", 0)), ""),
+        ("GitHub Summary", "Issues Opened", str(gh.get("issues_opened", 0)), ""),
+        ("GitHub Summary", "Open Issues", str(gh.get("open_issues", 0)), ""),
+        ("GitHub Summary", "Contributed Repos Count", str(gh.get("contributed_repos_count", 0)), ""),
+        ("GitHub Summary", "Account Age (Years)", "" if gh.get("account_age_years") is None else str(gh.get("account_age_years")), ""),
+    ]
+    if hr:
+        rows.extend([
+            ("HackerRank", "Username", str(hr.get("username") or ""), str(hr.get("profile_url") or "")),
+            ("HackerRank", "Display Name", str(hr.get("display_name") or ""), ""),
+            ("HackerRank", "Practice Score", "" if hr.get("practice_score") is None else str(hr.get("practice_score")), ""),
+            ("HackerRank", "Total Solved", "" if hr.get("total_solved") is None else str(hr.get("total_solved")), ""),
+            ("HackerRank", "Badges", "" if hr.get("badges") is None else str(hr.get("badges")), ""),
+            ("HackerRank", "Synced At", str(hr.get("synced_at") or ""), ""),
+        ])
+    return rows
+
+
+def student_personal_export_csv_df(export_data: dict) -> pd.DataFrame:
+    """Flatten ``student_personal_export_data`` into a tidy single-header DataFrame."""
+    cols = ["Section", "Item", "Value", "Category", "Status", "Metrics", "Date", "URL", "Details"]
+    records: list[dict] = []
+
+    def _add(section="", item="", value="", category="", status="", metrics="", date_val="", url="", details=""):
+        records.append({
+            "Section": section,
+            "Item": item,
+            "Value": value,
+            "Category": category,
+            "Status": status,
+            "Metrics": metrics,
+            "Date": date_val,
+            "URL": url,
+            "Details": details,
+        })
+
+    for section, label, value, url in _profile_summary_rows(export_data):
+        _add(section=section, item=label, value=value, url=url)
+
+    for lang in (export_data.get("github_summary") or {}).get("top_languages") or []:
+        _add(
+            section="Top Language",
+            item=str(lang.get("language") or ""),
+            value=str(lang.get("count", 0)),
+            metrics=f"{lang.get('pct', 0)}%",
+        )
+
+    for repo in export_data.get("repositories") or []:
+        metrics_parts = []
+        if repo.get("Stars") is not None:
+            metrics_parts.append(f"Stars: {repo.get('Stars')}")
+        if repo.get("Forks") is not None:
+            metrics_parts.append(f"Forks: {repo.get('Forks')}")
+        if repo.get("Commits") is not None:
+            metrics_parts.append(f"Commits: {repo.get('Commits')}")
+        if repo.get("Repository_Quality_Score") is not None:
+            metrics_parts.append(f"Score: {repo.get('Repository_Quality_Score')}")
+        detail_parts = []
+        if repo.get("License"):
+            detail_parts.append(f"License: {repo.get('License')}")
+        if repo.get("Has_README") is not None:
+            detail_parts.append(f"README: {'Yes' if repo.get('Has_README') else 'No'}")
+        if repo.get("Is_Fork") is not None:
+            detail_parts.append(f"Fork: {'Yes' if repo.get('Is_Fork') else 'No'}")
+        status_parts = [s for s in (repo.get("Quality_Band"), repo.get("Maintenance_Status")) if s]
+        _add(
+            section="Repository",
+            item=str(repo.get("Repository") or ""),
+            value=str(repo.get("Description") or ""),
+            category=str(repo.get("Language") or "Unknown"),
+            status=" / ".join(str(s) for s in status_parts),
+            metrics=", ".join(metrics_parts),
+            date_val=str(repo.get("Updated") or ""),
+            url=str(repo.get("Repository_URL") or ""),
+            details="; ".join(detail_parts),
+        )
+
+    for trepo in export_data.get("team_repositories") or []:
+        metrics_parts = []
+        if trepo.get("Stars") is not None:
+            metrics_parts.append(f"Stars: {trepo.get('Stars')}")
+        if trepo.get("Forks") is not None:
+            metrics_parts.append(f"Forks: {trepo.get('Forks')}")
+        if trepo.get("Commits") is not None:
+            metrics_parts.append(f"Commits: {trepo.get('Commits')}")
+        if trepo.get("Total_Events") is not None:
+            metrics_parts.append(f"Events: {trepo.get('Total_Events')}")
+        _add(
+            section="Team Repository",
+            item=str(trepo.get("Team_Repo") or ""),
+            value=str(trepo.get("Description") or ""),
+            category=str(trepo.get("Language") or "Unknown"),
+            status="Contributed",
+            metrics=", ".join(metrics_parts),
+            date_val=str(trepo.get("Last_Active_At") or ""),
+            url=str(trepo.get("Team_Repo_URL") or ""),
+        )
+
+    for cert in export_data.get("certificates") or []:
+        detail_parts = []
+        if cert.get("admin_notes"):
+            detail_parts.append(f"Notes: {cert.get('admin_notes')}")
+        if cert.get("verified_by"):
+            detail_parts.append(f"Verified by: {cert.get('verified_by')}")
+        if cert.get("attachment_name"):
+            detail_parts.append(f"Attachment: {cert.get('attachment_name')}")
+        _add(
+            section="Certificate",
+            item=str(cert.get("title") or ""),
+            value=str(cert.get("issuer") or ""),
+            category=str(cert.get("skills") or ""),
+            status=str(cert.get("status") or ""),
+            date_val=str(cert.get("issue_date") or cert.get("created_at") or ""),
+            details="; ".join(detail_parts),
+        )
+
+    for sub in export_data.get("autocad_submissions") or []:
+        _add(
+            section="AutoCAD Submission",
+            item=str(sub.get("filename") or ""),
+            value=f"{sub.get('file_size', 0)} bytes",
+            date_val=str(sub.get("created_at") or ""),
+            details=f"Remark: {sub.get('remark')}" if sub.get("remark") else "",
+        )
+
+    for ticket in export_data.get("support_tickets") or []:
+        detail_parts = []
+        if ticket.get("admin_reply"):
+            detail_parts.append(f"Reply: {ticket.get('admin_reply')}")
+        if ticket.get("followup_question"):
+            detail_parts.append(f"Follow-up: {ticket.get('followup_question')}")
+        if ticket.get("student_reply"):
+            detail_parts.append(f"Student reply: {ticket.get('student_reply')}")
+        _add(
+            section="Support Ticket",
+            item=str(ticket.get("subject") or ""),
+            value=str(ticket.get("message") or ""),
+            category=str(ticket.get("category") or ""),
+            status=str(ticket.get("status") or ""),
+            date_val=str(ticket.get("created_at") or ""),
+            details="; ".join(detail_parts),
+        )
+
+    return pd.DataFrame(records, columns=cols)
+
+
+def _records_df(records: list[dict], schema: list[tuple[str, str]]) -> pd.DataFrame:
+    """Convert cleaned dict records into a DataFrame with friendly column headers."""
+    headers = [label for _, label in schema]
+    if not records:
+        return pd.DataFrame(columns=headers)
+    rows = [
+        {label: ("" if rec.get(key) is None else rec.get(key)) for key, label in schema}
+        for rec in records
+    ]
+    return pd.DataFrame(rows, columns=headers)
+
+
+def student_personal_export_xlsx_bytes(export_data: dict) -> bytes:
+    """Render ``student_personal_export_data`` as a multi-sheet XLSX workbook."""
+    profile_rows = [
+        {"Section": section, "Field": label, "Value": value, "URL": url}
+        for section, label, value, url in _profile_summary_rows(export_data)
+    ]
+    for lang in (export_data.get("github_summary") or {}).get("top_languages") or []:
+        profile_rows.append({
+            "Section": "Top Languages",
+            "Field": str(lang.get("language") or ""),
+            "Value": f"{lang.get('count', 0)} repos ({lang.get('pct', 0)}%)",
+            "URL": "",
+        })
+    profile_df = pd.DataFrame(profile_rows, columns=["Section", "Field", "Value", "URL"])
+
+    repos_df = _records_df(
+        export_data.get("repositories") or [],
+        [
+            ("Repository", "Repository"),
+            ("Language", "Language"),
+            ("Stars", "Stars"),
+            ("Forks", "Forks"),
+            ("Commits", "Commits"),
+            ("Commits_30d", "Commits (30d)"),
+            ("Commits_90d", "Commits (90d)"),
+            ("Pull_Requests", "Pull Requests"),
+            ("Issues", "Issues"),
+            ("Contributors", "Contributors"),
+            ("Repository_Quality_Score", "Quality Score"),
+            ("Quality_Band", "Quality Band"),
+            ("Maintenance_Status", "Maintenance Status"),
+            ("Has_README", "Has README"),
+            ("Topics_Count", "Topics Count"),
+            ("Is_Fork", "Is Fork"),
+            ("License", "License"),
+            ("Created", "Created"),
+            ("Updated", "Updated"),
+            ("Repository_URL", "URL"),
+            ("Description", "Description"),
+        ],
+    )
+    team_repos_df = _records_df(
+        export_data.get("team_repositories") or [],
+        [
+            ("Team_Repo", "Team Repository"),
+            ("Language", "Language"),
+            ("Stars", "Stars"),
+            ("Forks", "Forks"),
+            ("Commits", "Commits"),
+            ("Push_Events", "Push Events"),
+            ("PR_Events", "PR Events"),
+            ("Total_Events", "Total Events"),
+            ("Last_Active_At", "Last Active At"),
+            ("Team_Repo_URL", "URL"),
+            ("Description", "Description"),
+        ],
+    )
+    certs_df = _records_df(
+        export_data.get("certificates") or [],
+        [
+            ("id", "ID"),
+            ("title", "Title"),
+            ("issuer", "Issuer"),
+            ("issue_date", "Issue Date"),
+            ("skills", "Skills"),
+            ("status", "Status"),
+            ("admin_notes", "Admin Notes"),
+            ("verified_by", "Verified By"),
+            ("verified_at", "Verified At"),
+            ("attachment_name", "Attachment"),
+            ("created_at", "Created At"),
+            ("updated_at", "Updated At"),
+        ],
+    )
+    autocad_df = _records_df(
+        export_data.get("autocad_submissions") or [],
+        [
+            ("id", "ID"),
+            ("filename", "Filename"),
+            ("file_size", "File Size (Bytes)"),
+            ("created_at", "Submitted At"),
+            ("remark", "Remark"),
+            ("remark_updated_at", "Remark Updated At"),
+            ("remark_updated_by", "Remark Updated By"),
+        ],
+    )
+    tickets_df = _records_df(
+        export_data.get("support_tickets") or [],
+        [
+            ("id", "ID"),
+            ("subject", "Subject"),
+            ("category", "Category"),
+            ("status", "Status"),
+            ("message", "Message"),
+            ("admin_reply", "Admin Reply"),
+            ("followup_question", "Follow-up Question"),
+            ("student_reply", "Student Reply"),
+            ("created_at", "Created At"),
+            ("updated_at", "Updated At"),
+        ],
+    )
+
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        profile_df.to_excel(writer, sheet_name="Profile", index=False)
+        repos_df.to_excel(writer, sheet_name="Repositories", index=False)
+        team_repos_df.to_excel(writer, sheet_name="Team Repositories", index=False)
+        certs_df.to_excel(writer, sheet_name="Certificates", index=False)
+        autocad_df.to_excel(writer, sheet_name="AutoCAD Submissions", index=False)
+        tickets_df.to_excel(writer, sheet_name="Support Tickets", index=False)
+    return buffer.getvalue()
+
+
+def student_personal_export_json(export_data: dict) -> str:
+    """Serialize ``student_personal_export_data`` to strict RFC-8259 JSON."""
+    return json.dumps(export_data, indent=2, ensure_ascii=False, allow_nan=False)
 
 
 # ---------------------------------------------------------------------------

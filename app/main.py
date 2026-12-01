@@ -4171,47 +4171,190 @@ def students_rows(
     return HTMLResponse(html)
 
 
+def _resolve_own_profile(request: Request, roster: str = ""):
+    """Resolve the signed-in user's own (profile, own_row, view, user_row) for /me."""
+    user = getattr(request.state, "user", None) or {}
+    email = (user.get("email") or "").strip()
+    user_row = getattr(request.state, "user_row", None)
+    if user_row is None and email:
+        try:
+            user_row = _memo(f"user:{email.lower()}", lambda: auth.get_account(email.lower()))
+        except Exception:
+            user_row = None
+
+    view = _analysis_view(roster) if roster else _account_view(request)
+    profile = None
+    own_row = None
+    if view is not None and _is_complete(view) and email:
+        profile = views.own_profile_payload(view, email)
+        if profile is not None:
+            own_row = views.find_own_student_row(view.get("students"), email)
+    if profile is None and not roster:
+        fleet = _fleet_view(request)
+        if fleet is not None and _is_complete(fleet):
+            if email:
+                profile = views.own_profile_payload(fleet, email)
+                if profile is not None:
+                    own_row = views.find_own_student_row(fleet.get("students"), email)
+                    view = fleet
+            if profile is None and (view is None or not _is_complete(view)):
+                view = fleet
+    if profile is None and view is not None and _is_complete(view) and user_row:
+        for ident in (
+            str(user_row.get("prn") or "").strip(),
+            str(user_row.get("github_username") or "").strip(),
+        ):
+            if not ident:
+                continue
+            profile = views.own_profile_payload(view, ident)
+            if profile is not None:
+                own_row = views.find_own_student_row(view.get("students"), ident)
+                break
+    return profile, own_row, view, user_row
+
+
 @app.get("/me", response_class=HTMLResponse)
 def my_profile_page(request: Request, roster: str = "", tab: str = "", notice: str = "", error: str = ""):
     """4.11: the signed-in user's own student profile, rendered with the exact
     same panel component as the Students modal. Open to every logged-in role
     (RBAC "My Profile"); non-roster users get a friendly empty state."""
     ctx = _base_context(request, "My Profile", roster)
-    profile = None
-    view = _analysis_view(roster) if roster else _account_view(request)
     user = getattr(request.state, "user", None) or {}
-    email = user.get("email", "")
-    if view is not None and _is_complete(view):
-        profile = views.own_profile_payload(view, email)
-    if profile is None and not roster:
-        fleet = _fleet_view(request)
-        if fleet is not None and _is_complete(fleet):
-            profile = views.own_profile_payload(fleet, email)
-            if profile is not None:
-                view = fleet
-    if profile is None and view is not None and _is_complete(view):
-        user_row = getattr(request.state, "user_row", None)
-        if user_row:
-            prn = str(user_row.get("prn") or "").strip()
-            if prn:
-                profile = views.own_profile_payload(view, prn)
-            if profile is None:
-                gh = str(user_row.get("github_username") or "").strip()
-                if gh:
-                    profile = views.own_profile_payload(view, gh)
-    # Profile Status (privacy toggles): offered on the student's own card
-    # only. The popup reads/writes the prefs for the matched student_id.
+    profile, _own_row, _view, user_row = _resolve_own_profile(request, roster)
+    # Profile Status (privacy toggles) + Export My Data: offered on the
+    # student's own /me page only. The popup reads/writes the prefs for the
+    # matched student_id.
     profile = _attach_profile_certificates(profile, request)
-    show_privacy = bool(profile) and (user.get("role") or "") == "student"
+    is_student = (user.get("role") or "").strip().lower() == "student"
+    show_privacy = bool(profile) and is_student
+    show_export = bool(profile) and is_student
     privacy_prefs = auth.get_privacy_prefs(profile.get("student_id")) if show_privacy and profile else {f: 0 for f in auth.PRIVACY_FIELDS}
     # Feature 85: the PFP toggle lives inside the Profile Status popup and is
     # offered only when both GitHub and LinkedIn avatars are linked.
-    pfp_options = _pfp_options(getattr(request.state, "user_row", None)) if show_privacy else {}
+    pfp_options = _pfp_options(user_row) if show_privacy else {}
     return templates.TemplateResponse(
         request,
         "pages/me.html",
-        {**ctx, "profile": profile, "blacklist": _blacklist_state(roster) if roster else {}, "hidden_repos": _hidden_repos_state(roster) if roster else {}, "has_roster": bool(roster),
-         "show_privacy_button": show_privacy, "privacy_prefs": privacy_prefs, "pfp_options": pfp_options},
+        {
+            **ctx,
+            "profile": profile,
+            "blacklist": _blacklist_state(roster) if roster else {},
+            "hidden_repos": _hidden_repos_state(roster) if roster else {},
+            "has_roster": bool(roster),
+            "show_privacy_button": show_privacy,
+            "show_export_button": show_export,
+            "privacy_prefs": privacy_prefs,
+            "pfp_options": pfp_options,
+        },
+    )
+
+
+@app.get("/me/export")
+def my_data_export(request: Request, format: str = "json", roster: str = ""):
+    """Student-only: export ONLY the signed-in student's own data (JSON/CSV/XLSX)."""
+    user = getattr(request.state, "user", None)
+    if not user:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    if (user.get("role") or "").strip().lower() != "student":
+        raise HTTPException(status_code=403, detail="Only students can export their own data")
+
+    fmt = (format or "json").strip().lower()
+    if fmt not in {"json", "csv", "xlsx"}:
+        raise HTTPException(status_code=400, detail=f"Unsupported export format: {format}")
+
+    profile, own_row, view, user_row = _resolve_own_profile(request, roster)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="No student record found to export")
+
+    email = (user.get("email") or "").strip().lower()
+    student_id = str(profile.get("student_id") or (user_row or {}).get("prn") or "").strip()
+    hr_handle = str(
+        profile.get("hackerrank_username")
+        or (own_row or {}).get("HackerRank_Username")
+        or (user_row or {}).get("hackerrank_username")
+        or ""
+    ).strip().lower()
+
+    try:
+        snapshot = accounts.get_snapshot(email) if email else None
+    except Exception:
+        snapshot = None
+    try:
+        privacy_prefs = auth.get_privacy_prefs(student_id) if student_id else {}
+    except Exception:
+        privacy_prefs = {}
+    try:
+        hr_snapshot = (_hr_snapshots_state() or {}).get(hr_handle) if hr_handle else None
+    except Exception:
+        hr_snapshot = None
+    try:
+        student_certs = (
+            certificates.list_certificates_for_student(
+                student_email=email, student_id=student_id, approved_only=False
+            )
+            if (email or student_id)
+            else []
+        )
+    except Exception:
+        student_certs = []
+    try:
+        student_autocad = autocad.list_submissions(student_email=email, limit=500) if email else []
+    except Exception:
+        student_autocad = []
+    try:
+        student_tickets = _support_tickets(email, "student", limit=500) if email else []
+    except Exception:
+        student_tickets = []
+
+    export_data = views.student_personal_export_data(
+        profile=profile,
+        user_row=user_row,
+        own_row=own_row,
+        repos_df=view.get("repos") if isinstance(view, dict) else None,
+        team_repos_df=view.get("team_repos") if isinstance(view, dict) else None,
+        snapshot=snapshot,
+        privacy_prefs=privacy_prefs,
+        hr_snapshot=hr_snapshot,
+        certificates=student_certs,
+        autocad_submissions=student_autocad,
+        support_tickets=student_tickets,
+    )
+
+    ident_slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", student_id or profile.get("username") or "me").strip("_") or "me"
+    filename_base = f"student-data-{ident_slug}"
+    headers_common = {
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+    }
+
+    _db_log_event("student_data_exported", f"{email}:{fmt}")
+
+    if fmt == "json":
+        return Response(
+            content=views.student_personal_export_json(export_data),
+            media_type="application/json; charset=utf-8",
+            headers={
+                **headers_common,
+                "Content-Disposition": f'attachment; filename="{filename_base}.json"',
+            },
+        )
+    if fmt == "xlsx":
+        return Response(
+            content=views.student_personal_export_xlsx_bytes(export_data),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                **headers_common,
+                "Content-Disposition": f'attachment; filename="{filename_base}.xlsx"',
+            },
+        )
+    df = views.student_personal_export_csv_df(export_data)
+    return Response(
+        content="\ufeff" + df.to_csv(index=False),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            **headers_common,
+            "Content-Disposition": f'attachment; filename="{filename_base}.csv"',
+        },
     )
 
 

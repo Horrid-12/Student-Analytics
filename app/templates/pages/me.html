@@ -7,6 +7,23 @@
     <div style="display:flex; flex-direction:column; justify-content:center; min-width:0;">
       <div class="topbar-title">My Profile</div>
     </div>
+    {% if show_export_button %}
+    <div class="topbar-actions">
+      <details class="export-dropdown" id="me-export-dropdown" aria-label="Export My Data">
+        <summary class="btn" id="me-export-btn" aria-haspopup="menu">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Export My Data</span>
+          <span aria-hidden="true">&#9662;</span>
+        </summary>
+        <div class="export-menu" role="menu">
+          {% set _export_roster = ('&roster=' ~ (roster_id|urlencode)) if roster_id else '' %}
+          <a role="menuitem" href="/me/export?format=json{{ _export_roster }}">JSON (Full Data)</a>
+          <a role="menuitem" href="/me/export?format=csv{{ _export_roster }}">CSV</a>
+          <a role="menuitem" href="/me/export?format=xlsx{{ _export_roster }}">Excel (.xlsx)</a>
+        </div>
+      </details>
+    </div>
+    {% endif %}
   </div>
 </div>
 
@@ -22,5 +39,26 @@
     <a class="btn" href="/settings">Open Settings</a>
   </div>
 </section>
+{% endif %}
+{% if show_export_button %}
+<script>
+  (function () {
+    var dd = document.getElementById('me-export-dropdown');
+    if (!dd) return;
+    dd.querySelectorAll('.export-menu a').forEach(function (link) {
+      link.addEventListener('click', function () { dd.removeAttribute('open'); });
+    });
+    document.addEventListener('click', function (event) {
+      if (dd.hasAttribute('open') && !dd.contains(event.target)) {
+        dd.removeAttribute('open');
+      }
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && dd.hasAttribute('open')) {
+        dd.removeAttribute('open');
+      }
+    });
+  })();
+</script>
 {% endif %}
 {% endblock %}
