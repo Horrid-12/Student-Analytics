@@ -1240,6 +1240,25 @@
       return bridge.getActive().filter(function (key) { return kindOf[key] === 'cohort'; }).length;
     }
 
+    /* Baseline series are auto-managed. The whole-roster "All students"
+       (faculty) and the student's own-class baseline are visible while no
+       cohort is compared, then disappear as soon as one is picked and come
+       back when every comparison is undone or cleared. */
+    function enforceBaseline() {
+      if (!bridge) return;
+      var hasCohorts = comparedCount() > 0;
+      function sync(key) {
+        if (!kindOf[key]) return;
+        if (hasCohorts && bridge.isActive(key)) {
+          bridge.removeSeries(key);
+        } else if (!hasCohorts && !bridge.isActive(key)) {
+          bridge.addSeries(key);
+        }
+      }
+      sync('overall');
+      if (STUDENT_SCOPE) sync('current');
+    }
+
     function fmtNum(v) {
       return (typeof v === 'number' && !isNaN(v)) ? v.toFixed(1) : '0.0';
     }
@@ -1300,10 +1319,7 @@
 
     function updateClearBtn() {
       if (!clearBtn || !bridge) return;
-      var active = bridge.getActive().filter(function (key) {
-        return !STUDENT_SCOPE || kindOf[key] === 'cohort';
-      });
-      if (active.length > 0) {
+      if (comparedCount() > 0) {
         clearBtn.classList.add('visible');
       } else {
         clearBtn.classList.remove('visible');
@@ -1312,6 +1328,7 @@
 
     function updateLegend() {
       if (!bridge) return;
+      enforceBaseline();
       var active = bridge.getActive();
       var byKey = {};
       bridge.getSeries().forEach(function (s) { byKey[s.key] = s; });
@@ -1320,8 +1337,9 @@
         var s = byKey[key];
         if (!s) return;
         var muted = s.kind === 'overall' ? ' radar-pill-muted' : '';
-        // Baseline series (own class / you) stay pinned for students.
-        var pinned = STUDENT_SCOPE && (s.kind === 'current' || s.kind === 'you');
+        // Baseline series are auto-managed and stay pinned; cohort pills can
+        // always be removed.
+        var pinned = s.kind === 'overall' || (STUDENT_SCOPE && (s.kind === 'current' || s.kind === 'you'));
         html +=
           '<span class="radar-pill' + muted + '">' +
             '<span class="radar-dot" style="background:' + bridge.colorFor(key) + '"></span>' +
@@ -1362,18 +1380,21 @@
       if (!bridge) return;
       var x = event.target.closest ? event.target.closest('.radar-x') : null;
       if (!x) return;
-      bridge.removeSeries(x.getAttribute('data-key'));
+      var key = x.getAttribute('data-key');
+      // Baselines are auto-managed; they have no remove button and never
+      // disappear for any other reason than adding a cohort.
+      if (key === 'overall' || (STUDENT_SCOPE && kindOf[key] === 'current')) return;
+      bridge.removeSeries(key);
       updateLegend();
     });
 
-    // Clear Filters button — removes all active series and resets the radar.
+    // Clear Filters button — drops every compared cohort and restores the
+    // default baseline through updateLegend/enforceBaseline.
     if (clearBtn) {
       clearBtn.addEventListener('click', function () {
         if (!bridge) return;
-        var active = bridge.getActive().slice();
-        active.forEach(function (key) {
-          if (STUDENT_SCOPE && kindOf[key] !== 'cohort') return;
-          bridge.removeSeries(key);
+        bridge.getActive().slice().forEach(function (key) {
+          if (kindOf[key] === 'cohort') bridge.removeSeries(key);
         });
         updateLegend();
       });
@@ -1401,6 +1422,9 @@
       if (!row) return;
       var key = row.getAttribute('data-compare-key');
       if (!key || !bridge.isActive) return;
+      // Baselines are auto-managed by enforceBaseline; the panel rows stay as
+      // scope labels and must not toggle them by hand.
+      if (key === 'overall' || (STUDENT_SCOPE && kindOf[key] === 'current')) return;
       // Clicking an already-added item removes it.
       if (bridge.isActive(key)) {
         bridge.removeSeries(key);
