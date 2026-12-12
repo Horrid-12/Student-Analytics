@@ -145,29 +145,15 @@ Badges carry the app palette instead of per-brand colors: label `eee9df` (the `-
 
 ## Preview
 
-<!--
-  SCREENSHOTS PLACEHOLDER — no screenshots exist in this repo yet.
-
-  Drop PNG/WEBP captures into docs/screenshots/ using the FEATURE they show as
-  the filename prefix (e.g. docs/screenshots/overview-fleet.png), then replace
-  this comment with markup of this shape:
-
-  WIDE SHOTS (landscape, center under the feature heading):
-    <a href="./docs/screenshots/overview-fleet.png">
-      <img src="./docs/screenshots/overview-fleet.png" width="760"
-           alt="Overview page showing fleet totals, language mix and activity charts">
-    </a>
-    <sub align="center">Overview — fleet totals after the nightly sync</sub>
-
-  SQUARE / PORTRAIT SHOTS: group into a markdown table, one uniform height= per
-  row, each cell wrapping an anchor to the full-size file, caption in the header.
-
-  Rules learned the hard way: never set width AND height on the same <img>;
-  never use #gh-light-mode-only / #gh-dark-mode-only fragments (GitHub renders
-  both); never inline <svg> (GitHub strips it); match paths case-sensitively.
--->
-
-*No screenshots yet — add captures under `docs/screenshots/` following the comment above.*
+<p align="center">
+  <a href="./docs/screenshots/poster-a3.png">
+    <img src="./docs/screenshots/poster-a3.png" width="760"
+         alt="Student Analytics A3 platform poster — See the work. Find your next level. Shows the problem, the six-stage sign-in to insight workflow, three perspectives (student, faculty, admin), the tech stack, and five platform areas (Students, Repositories, Leaderboards, AutoCAD, Profiles)">
+  </a>
+</p>
+<p align="center">
+  <sub>Platform poster (A3 landscape, 600 dpi) — click for the full-resolution PNG. The live, print-ready version is at <code>/admin/poster</code> for admins.</sub>
+</p>
 
 ---
 
