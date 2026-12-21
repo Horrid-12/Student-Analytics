@@ -2434,6 +2434,7 @@ def overview(
     # mutated; the filter returns a per-request copy. No teaching saved yet ->
     # full fleet + nudge (no toggle to show).
     ctx["teaching_scope"] = ""
+    ctx["teaching_classes"] = []
     ctx["teaching_empty"] = False
     ctx["taught_map"] = {}
     ctx["show_my_classes"] = False
@@ -2457,6 +2458,12 @@ def overview(
                     view = _taught_view
             if ctx["my_classes_on"]:
                 ctx["teaching_scope"] = auth.teaching_scope_label(teaching)
+                ctx["teaching_classes"] = sorted(
+                    {(auth.normalize_division(d), str(b)) for d, batches in teaching.items()
+                     if isinstance(batches, dict) for b in batches if auth.normalize_division(d)},
+                    key=lambda pair: (int(pair[0]) if pair[0].isdigit() else 999,
+                                      int(pair[1]) if pair[1].isdigit() else 999, pair),
+                )
         else:
             ctx["teaching_empty"] = True
     # Student privacy: @handles are stripped from the named statistics

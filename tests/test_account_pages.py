@@ -520,7 +520,7 @@ class TestFacultyOverviewPersonalization:
     def test_faculty_overview_scoped_to_taught_classes(self, class_fleet):
         body = self._overview(self._faculty_client({"3": ["1"]}))
         assert "Showing your classes" in body
-        assert "Division 3 (Batch 1)" in body
+        assert '<span class="teaching-class-pill">Division 3 · Batch 1</span>' in body
         assert 'value="3|1"' in body
         assert 'value="5|1"' not in body  # untaught division gone from filters
         assert 'value="3|2"' not in body  # untaught batch gone from filters
@@ -546,7 +546,8 @@ class TestFacultyOverviewPersonalization:
     def test_explicit_filters_still_apply_within_scope(self, class_fleet):
         client = self._faculty_client({"3": ["1", "2"]})
         body = client.get("/?batch=2", headers={"accept": "text/html"}).text
-        assert "Division 3 (Batch 1, 2)" in body
+        assert '<span class="teaching-class-pill">Division 3 · Batch 1</span>' in body
+        assert '<span class="teaching-class-pill">Division 3 · Batch 2</span>' in body
 
     def test_my_classes_toggle_off_shows_whole_fleet(self, class_fleet):
         client = self._faculty_client({"3": ["1"]})

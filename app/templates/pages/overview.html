@@ -806,6 +806,33 @@
     }
   }
 
+  .teaching-classes {
+    margin-bottom: 20px;
+    padding: 16px 20px;
+    border: 1px solid rgba(59, 130, 246, 0.35);
+    border-radius: 12px;
+    background: rgba(59, 130, 246, 0.08);
+    color: var(--text);
+  }
+  .teaching-classes-title {
+    margin: 0 0 10px;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .teaching-classes-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .teaching-class-pill {
+    display: inline-flex;
+    padding: 5px 12px;
+    border: 1px solid rgba(59, 130, 246, 0.35);
+    border-radius: 999px;
+    background: rgba(59, 130, 246, 0.10);
+    font-size: 13px;
+    font-weight: 600;
+  }
 </style>
 {% endblock %}
 {% block content %}
@@ -823,10 +850,15 @@
     </div>
   </div>
 </div>
-{% if teaching_scope %}
-<div class="auth-notice" style="margin-bottom: 20px; display: flex; align-items: center; gap: 12px; background-color: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.35); padding: 12px 16px; border-radius: 8px;">
-    <div style="font-size: 13px; color: var(--text);">Showing your classes: <strong>{{ teaching_scope }}</strong></div>
-</div>
+{% if teaching_classes %}
+<section class="teaching-classes" aria-labelledby="teaching-classes-title">
+  <h2 class="teaching-classes-title" id="teaching-classes-title">Showing your classes</h2>
+  <div class="teaching-classes-list">
+    {% for division, batch in teaching_classes %}
+    <span class="teaching-class-pill">Division {{ division }} · Batch {{ batch }}</span>
+    {% endfor %}
+  </div>
+</section>
 {% elif teaching_empty %}
 <div class="auth-notice" style="margin-bottom: 20px; display: flex; align-items: center; gap: 12px; background-color: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.35); padding: 12px 16px; border-radius: 8px;">
     <div style="font-size: 13px; color: var(--text);">Showing the whole fleet — <a href="/onboarding" style="color: var(--blue); font-weight: 600;">set the divisions and batches you teach</a> to personalize this dashboard.</div>
