@@ -773,8 +773,11 @@ class TestFacultyVerificationPage:
         ).text
         assert "Taught Certificate" in body
         assert "Untaught Certificate" not in body
-        # View-only for faculty: no approve/reject/delete action forms.
-        assert "/verification/certificates/" not in body
+        # Faculty can approve/reject their taught cohort's certificates,
+        # but delete stays admin-only.
+        assert "/approve" in body
+        assert "/reject" in body
+        assert "/delete" not in body
         # Same class filter controls as the other pages.
         assert 'id="verif-class-filter-form"' in body
         assert 'id="cf-btn"' in body
@@ -824,13 +827,40 @@ class TestFacultyVerificationPage:
         assert "Untaught Certificate" not in body
         assert "No certificate submissions found" in body
 
-    def test_faculty_cannot_approve_reject_or_delete(self, verification_fleet):
+    def test_faculty_can_approve_and_reject_only_taught_certificates(self, verification_fleet):
         from app import certificates
 
-        cert_id = certificates.list_certificates(status=None, limit=1)[0]["id"]
+        by_title = {c["title"]: c for c in certificates.list_certificates(status=None)}
+        taught_id = by_title["Taught Certificate"]["id"]
+        untaught_id = by_title["Untaught Certificate"]["id"]
         client = self._faculty({"3": ["1"]})
-        assert client.post(f"/verification/certificates/{cert_id}/approve").status_code == 403
+
+        # Certificates of students the faculty does not teach stay admin-only.
+        assert client.post(f"/verification/certificates/{untaught_id}/approve").status_code == 403
         assert client.post(
-            f"/verification/certificates/{cert_id}/reject", data={"reason": "x"}
+            f"/verification/certificates/{untaught_id}/reject", data={"reason": "x"}
         ).status_code == 403
-        assert client.post(f"/verification/certificates/{cert_id}/delete").status_code == 403
+
+        # A taught student's certificate can be approved by the faculty member.
+        r = client.post(
+            f"/verification/certificates/{taught_id}/approve", follow_redirects=False
+        )
+        assert r.status_code == 303
+        cert = certificates.get_certificate(taught_id)
+        assert cert["status"] == "approved"
+        assert cert["verified_by"] == "verif-prof@college.edu"
+
+        # ...and rejected with a reason that reaches the student record.
+        r = client.post(
+            f"/verification/certificates/{taught_id}/reject",
+            data={"reason": "Blurry upload"},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+        cert = certificates.get_certificate(taught_id)
+        assert cert["status"] == "rejected"
+        assert cert["admin_notes"] == "Blurry upload"
+
+        # Delete remains admin-only even for the taught cohort.
+        assert client.post(f"/verification/certificates/{taught_id}/delete").status_code == 403
+        assert certificates.get_certificate(taught_id) is not None

@@ -8,7 +8,7 @@
       <div class="topbar-title">Certificate Verification</div>
       <div class="topbar-subtitle">
         {% if is_faculty_verification %}
-        Review student certificates and credentials from the divisions and batches you teach.
+        Review student certificates and credentials from the divisions and batches you teach &mdash; approve or reject them right from here.
         {% else %}
         Review, verify, or reject student certificates and external credentials.
         {% endif %}
@@ -212,7 +212,6 @@
         {% endif %}
       </div>
 
-      {% if not is_faculty_verification %}
       <div class="verif-card-actions">
         {% set curr_url = (request.url.path ~ '?' ~ request.url.query) if request.url.query else request.url.path %}
         {% if cert.status != 'approved' %}
@@ -244,6 +243,7 @@
         </details>
         {% endif %}
 
+        {% if not is_faculty_verification %}
         <form method="POST" action="/verification/certificates/{{ cert.id }}/delete" onsubmit="return confirm('Permanently remove this certificate record?');" class="verif-action-form verif-delete-wrap">
           <input type="hidden" name="return_to" value="{{ curr_url }}">
           <button type="submit" class="verif-btn verif-btn-delete" title="Delete record" aria-label="Delete certificate">
@@ -251,8 +251,8 @@
             Delete
           </button>
         </form>
+        {% endif %}
       </div>
-      {% endif %}
     </div>
     {% endfor %}
   {% else %}

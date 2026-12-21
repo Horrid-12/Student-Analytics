@@ -3203,6 +3203,48 @@ def certificates_attachment(request: Request, cert_id: int):
     )
 
 
+def _can_review_certificate(user: dict | None, cert: dict | None) -> bool:
+    """True when ``user`` may approve/reject ``cert``.
+
+    Admins review any certificate. Faculty may review only certificates of
+    students in the classes they teach — the same division/batch/semester
+    scope the Verification page lists for them. The student is matched by
+    email (certificates always carry it), falling back to PRN. Fails closed:
+    no teaching scope or no student row means no review rights.
+    """
+    role = (user or {}).get("role")
+    if role == "admin":
+        return True
+    if role != "faculty" or not cert:
+        return False
+    try:
+        teaching = auth.get_faculty_teaching((user or {}).get("email", ""))
+        if not teaching:
+            return False
+        student_email = str(cert.get("student_email") or "").strip().lower()
+        row = auth.get_user(student_email) if student_email else None
+        if row is None and str(cert.get("student_id") or "").strip():
+            prn = str(cert.get("student_id")).strip()
+            row = next(
+                (
+                    record
+                    for record in auth.get_onboarding_users()
+                    if str(record.get("prn") or "").strip() == prn
+                ),
+                None,
+            )
+        if row is None:
+            return False
+        return auth.teaching_includes(
+            teaching,
+            str(row.get("division") or ""),
+            str(row.get("practical_batch") or ""),
+            str(row.get("semester") or ""),
+        )
+    except Exception:
+        return False
+
+
 @app.get("/verification", response_class=HTMLResponse)
 def verification_page(
     request: Request,
@@ -3219,8 +3261,9 @@ def verification_page(
 
     Admins see every queued student certificate. Faculty see only the
     applications from the divisions/batches they teach, with the same
-    Division / Batch / Semester filters as the other pages. Faculty access is
-    view-only; approve/reject/delete remain admin-only.
+    Division / Batch / Semester filters as the other pages. Faculty can
+    approve/reject certificates from their taught cohort (enforced
+    server-side by ``_can_review_certificate``); delete remains admin-only.
     """
     user = getattr(request.state, "user", None)
     role = (user or {}).get("role")
@@ -3292,16 +3335,19 @@ def verification_page(
 
 @app.post("/verification/certificates/{cert_id}/approve")
 def verification_approve(request: Request, cert_id: int, return_to: str = Form("/verification")):
-    """Admin approves a queued certificate."""
+    """Admin — or the faculty member who teaches the student — approves a
+    queued certificate."""
     user = getattr(request.state, "user", None)
-    if not user or user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Admin access required")
+    if not user or user.get("role") not in ("admin", "faculty"):
+        raise HTTPException(status_code=403, detail="Admin or faculty access required")
     cert = certificates.get_certificate(cert_id)
     if not cert:
         raise HTTPException(status_code=404, detail="Certificate not found")
-    admin_email = user.get("email", "admin")
-    certificates.update_certificate_status(cert_id, "approved", verified_by=admin_email)
-    _db_log_event("certificate_approved", f"{admin_email}:{cert_id}:{cert['student_email']}")
+    if not _can_review_certificate(user, cert):
+        raise HTTPException(status_code=403, detail="Certificate is outside your taught classes")
+    reviewer_email = user.get("email", "admin")
+    certificates.update_certificate_status(cert_id, "approved", verified_by=reviewer_email)
+    _db_log_event("certificate_approved", f"{reviewer_email}:{cert_id}:{cert['student_email']}")
     try:
         notif_msg = f"Your certificate '{cert['title']}' from {cert['issuer']} has been verified and added to your profile."
         if database.db_configured():
@@ -3323,16 +3369,19 @@ def verification_reject(
     reason: str = Form(""),
     return_to: str = Form("/verification"),
 ):
-    """Admin rejects a certificate submission with an optional reason note."""
+    """Admin — or the faculty member who teaches the student — rejects a
+    certificate submission with an optional reason note."""
     user = getattr(request.state, "user", None)
-    if not user or user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Admin access required")
+    if not user or user.get("role") not in ("admin", "faculty"):
+        raise HTTPException(status_code=403, detail="Admin or faculty access required")
     cert = certificates.get_certificate(cert_id)
     if not cert:
         raise HTTPException(status_code=404, detail="Certificate not found")
-    admin_email = user.get("email", "admin")
-    certificates.update_certificate_status(cert_id, "rejected", verified_by=admin_email, admin_notes=reason.strip())
-    _db_log_event("certificate_rejected", f"{admin_email}:{cert_id}:{cert['student_email']}")
+    if not _can_review_certificate(user, cert):
+        raise HTTPException(status_code=403, detail="Certificate is outside your taught classes")
+    reviewer_email = user.get("email", "admin")
+    certificates.update_certificate_status(cert_id, "rejected", verified_by=reviewer_email, admin_notes=reason.strip())
+    _db_log_event("certificate_rejected", f"{reviewer_email}:{cert_id}:{cert['student_email']}")
     try:
         notif_msg = f"Your certificate '{cert['title']}' was rejected: {reason.strip() or 'Does not meet criteria'}"
         if database.db_configured():
