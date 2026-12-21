@@ -2028,9 +2028,13 @@ def prn_taken(prn: str, exclude_email: str = "") -> bool:
         return False
     exclude_email = (exclude_email or "").strip().lower()
     if database.db_configured():
-        owner = db.get_prn_owner(
-            prn, statuses=_PRONS_TAKEN_STATUSES, exclude_email=exclude_email
-        )
+        try:
+            owner = db.get_prn_owner(
+                prn, statuses=_PRONS_TAKEN_STATUSES, exclude_email=exclude_email
+            )
+        except Exception as exc:  # never 500 the signup wizard on a lookup hiccup
+            logger.warning("prn owner lookup failed for %s: %s", prn, exc)
+            return False
         return owner is not None
     try:
         with closing(_connect()) as conn:

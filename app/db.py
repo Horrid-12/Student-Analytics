@@ -1644,7 +1644,13 @@ def get_prn_owner(prn: str, statuses=("pending", "approved"), exclude_email: str
                 (prn, list(statuses), exclude_email),
             )
             row = cur.fetchone()
-            return str(row[0]) if row else None
+            if not row:
+                return None
+            # Pool rows are dict_row dicts ({"email": ...}), not tuples —
+            # row[0] raised KeyError(0) here, which the except below does
+            # not catch, so a taken PRN 500'd sign-up phase 4 on Postgres.
+            owner = row["email"] if isinstance(row, dict) else row[0]
+            return str(owner or "") or None
     except (psycopg.errors.DatabaseError, OSError) as exc:
         logger.warning("get_prn_owner failed: %s", exc)
         return None
